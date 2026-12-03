@@ -1,9 +1,12 @@
+# 자동 검사. 프론트엔드는 lint, 타입 검사, 빌드를 돌리고 백엔드는 테스트를 돌린다.
+# - 풀 리퀘스트: 올릴 때마다 스스로 돈다.
+# - main에 합쳐졌을 때: 스스로 돌지 않고 deploy.yml이 부른다. 여기가 통과해야 이미지 만들기와 배포로 넘어간다.
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  # 다른 워크플로(deploy.yml)가 부를 수 있게 한다.
+  workflow_call:
 
 permissions:
   contents: read
