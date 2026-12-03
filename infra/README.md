@@ -1,6 +1,6 @@
 # KongLog 인프라
 
-프론트엔드와 백엔드를 띄우는 실행 환경입니다. 로컬 개발용 DB와, 서버를 만들며 한 일의 기록이 있습니다.
+프론트엔드와 백엔드를 띄우는 실행 환경입니다. 로컬 개발용 DB, 서버용 구성, 서버를 만들며 한 일의 기록이 있습니다. 블로그는 https://konglog.my 에 떠 있습니다.
 
 ## 폴더
 
@@ -201,13 +201,15 @@ curl -skI https://localhost/api/ping | grep -i x-robots-tag
 
 2GB 서버에 네 가지를 올리므로 컨테이너마다 쓸 수 있는 메모리에 상한(`mem_limit`)을 두었습니다. 상한을 넘은 컨테이너는 멈췄다가 다시 뜹니다. 하나가 메모리를 다 써서 서버 전체가 멈추는 일을 막습니다.
 
-| 이름 | 상한 | 안쪽 설정 | 요청을 보낸 뒤 잰 값 |
-| --- | --- | --- | --- |
-| `backend` | 640MB | 힙 256MB, 메타스페이스 128MB, 코드 캐시 64MB | 358MiB |
-| `frontend` | 384MB | Node.js 힙 256MB | 141MiB |
-| `db` | 256MB | `shared_buffers` 96MB, 접속 30개까지 | 45MiB |
-| `caddy` | 128MB | 없음 | 29MiB |
-| 합 | 1,408MB | | 573MiB |
+| 이름 | 상한 | 안쪽 설정 | 내 컴퓨터에서 잰 값 | 서버에서 잰 값 |
+| --- | --- | --- | --- | --- |
+| `backend` | 640MB | 힙 256MB, 메타스페이스 128MB, 코드 캐시 64MB | 358MiB | 358MiB |
+| `frontend` | 384MB | Node.js 힙 256MB | 141MiB | 214MiB |
+| `db` | 256MB | `shared_buffers` 96MB, 접속 30개까지 | 45MiB | 66MiB |
+| `caddy` | 128MB | 없음 | 29MiB | 17MiB |
+| 합 | 1,408MB | | 573MiB | 655MiB |
+
+두 값 모두 요청을 보낸 뒤에 잰 것입니다.
 
 정한 이유입니다.
 
@@ -216,7 +218,52 @@ curl -skI https://localhost/api/ping | grep -i x-robots-tag
 - Java는 힙(객체를 담는 공간)만 막으면 전체 사용량이 그보다 커집니다. 힙 상한을 256MB로만 줬을 때 컨테이너는 410MiB를 썼습니다. 그래서 힙 밖의 큰 두 곳(메타스페이스, 코드 캐시)에도 상한을 두고, 컨테이너 상한은 세 값의 합(448MB)에 스레드 등이 쓸 여유를 더해 640MB로 잡았습니다.
 - PostgreSQL의 `shared_buffers`(데이터를 메모리에 올려 두는 공간)는 기본값 128MB에서 96MB로 낮췄습니다. 글이 수백 개인 블로그에는 충분합니다.
 
-잰 값은 내 컴퓨터(CPU 10개)에서 테스트용 글 24개를 넣고 잰 것입니다. 서버(CPU 2개)에서는 다시 잽니다.
+잰 조건입니다.
+
+- 내 컴퓨터(CPU 10개): 테스트용 글 24개를 넣고 쟀습니다.
+- 서버(CPU 2개): 2026-12-03에 처음 띄운 날, 글이 없는 상태에서 요청 240개를 보낸 뒤 쟀습니다. 서버 전체로는 1.9GiB 중 1.1GiB를 썼고, 스왑은 6MiB를 썼습니다. 한 번도 상한을 넘어 멈추지 않았습니다. 잰 방법과 출력은 [도메인 연결과 첫 배포](setup/03-domain-and-first-deploy.md)의 "메모리 재기"에 있습니다.
+
+서버에서 잰 합이 상한의 합의 46%라서 상한은 그대로 둡니다. 글이 늘어난 뒤에 다시 잽니다.
+
+## 서버에 배포하기
+
+지금은 손으로 합니다. 자동으로 바꾸는 일은 이슈 #61에서 합니다.
+
+서버에는 저장소가 `~/konglog`에 받아져 있고, 값은 `~/konglog/infra/server/.env`에 있습니다. 처음 띄운 순서는 [도메인 연결과 첫 배포](setup/03-domain-and-first-deploy.md)에 있습니다. 여기에는 그 뒤에 새 이미지로 바꾸는 순서를 적습니다.
+
+1. 띄울 커밋 번호를 정합니다. 저장소의 "Actions"에서 `main`의 `Images` 실행이 성공했는지 보고, 그 커밋의 번호 40자를 복사합니다. 실패했거나 아직 돌고 있으면 그 번호의 이미지는 없습니다.
+2. 서버에 접속해 `~/konglog`로 갑니다. 이 뒤의 명령은 모두 여기서 돌립니다.
+   ```bash
+   cd ~/konglog
+   ```
+3. `infra/server/`의 설정 파일(`compose.yaml`, `Caddyfile`)이 바뀌었으면 받습니다. `.env`는 건드리지 않습니다.
+   ```bash
+   git pull
+   ```
+4. `.env`의 이미지 두 줄을 새 번호로 바꿉니다. `<커밋 번호>`를 1번의 값으로 바꿔 넣습니다. 두 줄에 같은 번호를 씁니다.
+   ```bash
+   sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=ghcr.io/yshong1998/konglog-frontend:<커밋 번호>|" infra/server/.env
+   sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=ghcr.io/yshong1998/konglog-backend:<커밋 번호>|" infra/server/.env
+   ```
+5. 새 이미지를 받고, 바뀐 것만 다시 띄웁니다.
+   ```bash
+   docker compose -f infra/server/compose.yaml config -q
+   docker compose -f infra/server/compose.yaml pull
+   docker compose -f infra/server/compose.yaml up -d
+   ```
+6. 1분쯤 뒤에 확인합니다.
+   ```bash
+   docker compose -f infra/server/compose.yaml ps
+   curl -s https://konglog.my/api/ping
+   ```
+
+- `config`에는 꼭 `-q`를 붙입니다. 빼면 `.env`의 비밀번호가 화면에 나옵니다.
+- `up -d`는 이미지나 설정이 바뀐 컨테이너만 다시 만듭니다. 그동안 그 컨테이너로 가는 요청은 잠깐 끊깁니다. DB는 이미지가 그대로라 다시 만들어지지 않습니다.
+- DB 데이터와 인증서는 볼륨에 있어서 남습니다. `down -v`는 볼륨까지 지우므로 쓰지 않습니다.
+- 이전 번호를 넣고 4번부터 다시 하면 이전 이미지로 돌아갑니다.
+- 새 번호로 바꾸는 이 순서는 아직 서버에서 돌려 보지 못했습니다. 처음 띄울 때 쓴 명령과 같은 명령이지만, 돌고 있는 것을 바꾸는 것은 이슈 #61에서 처음 해 봅니다.
+
+서버를 다시 켜면 네 가지가 저절로 다시 뜹니다. 따로 할 일이 없습니다. 2026-12-03에 다시 켜 봤을 때 화면은 20초쯤, `/api`는 35초쯤 끊겼습니다.
 
 ## 서버를 처음부터 다시 만들 때
 
@@ -224,6 +271,7 @@ curl -skI https://localhost/api/ping | grep -i x-robots-tag
 
 1. [AWS 계정과 도메인](setup/01-aws-account-and-domain.md)
 2. [Lightsail 서버](setup/02-lightsail-server.md): 서버 만들기, 고정 IP, 방화벽, 스왑, Docker
+3. [도메인 연결과 첫 배포](setup/03-domain-and-first-deploy.md): 도메인이 서버를 가리키게 하기, 환경 변수 파일, 처음 띄우기, 확인
 
 ## 비밀 값
 
