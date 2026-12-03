@@ -1,0 +1,92 @@
+# main에 합쳐지면 konglog.my에 반영한다. 세 가지를 차례로 돌리고, 앞의 것이 실패하면 뒤의 것은 돌지 않는다.
+#   1. 검사: ci.yml을 부른다(프론트엔드 lint, 타입 검사, 빌드와 백엔드 테스트).
+#   2. 이미지: images.yml을 불러 이미지 두 개를 만들고 ghcr.io에 올린다.
+#   3. 서버에 반영: 서버에 SSH로 접속해 infra/server/deploy.sh를 돌린다. 서버는 새 이미지를 받아 다시 띄운다.
+# 풀 리퀘스트에서는 돌지 않는다. 풀 리퀘스트에서는 ci.yml과 images.yml이 각자 돌고, 비밀 값은 쓰이지 않는다.
+# 비밀 값은 저장소의 Environment "production"에 둔다. main에서 돈 작업만 꺼내 쓸 수 있게 제한해 두었다.
+#   DEPLOY_SSH_KEY(secret): 배포 전용 접속 키. 서버에서는 이 키로 deploy.sh만 돌릴 수 있다.
+#   DEPLOY_KNOWN_HOSTS(variable): 서버의 공개 키 한 줄. 접속한 곳이 진짜 우리 서버인지 확인하는 데 쓴다. 비밀이 아니다.
+# 만드는 순서는 infra/setup/04-auto-deploy.md에, 도는 순서와 되돌리는 방법은 infra/README.md에 있다.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# 한 번에 하나만 돈다. 도는 중에 main에 또 합쳐지면 앞의 것이 끝난 뒤에 시작한다.
+# 기다리는 것이 둘 이상이 되면 가장 새것만 남고 나머지는 취소된다. 어차피 가장 새것이 서버에 올라가야 한다.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: 검사
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    name: 이미지
+    needs: ci
+    uses: ./.github/workflows/images.yml
+    with:
+      push: true
+    permissions:
+      contents: read
+      # 보관소에 올릴 때 필요하다.
+      packages: write
+
+  deploy:
+    name: 서버에 반영
+    needs: images
+    # 이 저장소를 복사해 간 곳(포크)에서는 돌지 않는다. 거기에는 접속 키가 없다.
+    if: github.repository == 'yshong1998/KongLog'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://konglog.my
+    env:
+      # 도메인과 계정 이름은 비밀이 아니다. infra/setup/의 문서에도 적혀 있다.
+      DEPLOY_HOST: konglog.my
+      DEPLOY_USER: ubuntu
+    steps:
+      # 비밀 값은 명령에 직접 끼워 넣지 않고 환경 변수로 넘긴다. 기록에 남지 않는다.
+      - name: 접속 준비
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          install -m 600 /dev/null ~/.ssh/deploy_key
+          # 값을 Windows에서 넣으면 줄 끝에 \r이 붙어 올 수 있다. 붙어 있으면 키를 읽지 못하므로 지운다.
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+
+      # 서버에는 커밋 번호만 보낸다. 이 키로는 서버가 deploy.sh만 돌리고, 다른 명령은 받지 않는다.
+      # StrictHostKeyChecking=yes: 서버의 공개 키가 DEPLOY_KNOWN_HOSTS와 다르면 접속하지 않는다.
+      - name: 서버에서 새 이미지로 교체
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=15 \
+            "$DEPLOY_USER@$DEPLOY_HOST" "$GITHUB_SHA"
+
+      - name: 접속 키 지우기
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
+
+      # 서버 안에서 본 것과 따로, 밖에서도 열리는지 본다.
+      - name: 밖에서 확인
+        run: |
+          for path in / /api/ping; do
+            curl --silent --show-error --fail --output /dev/null \
+              --retry 5 --retry-delay 5 --retry-all-errors --max-time 10 \
+              "https://$DEPLOY_HOST$path"
+            echo "https://$DEPLOY_HOST$path 열림"
+          done
