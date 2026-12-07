@@ -34,6 +34,22 @@ ls -l ~/konglog/infra/server/deploy.sh
 
 `-rwxr-xr-x`로 시작하는 줄이 나오면 됩니다. `x`는 실행할 수 있다는 표시입니다. 파일이 없으면 저장소가 옛 상태입니다. `cd ~/konglog && git fetch origin main && git checkout --detach origin/main`으로 맞춥니다.
 
+### 자동 배포를 처음 넣을 때 (풀 리퀘스트 #75가 합쳐지기 전)
+
+이때는 위의 명령으로 맞춰도 파일이 없습니다. 스크립트가 아직 `main`에 없고 풀 리퀘스트의 브랜치에만 있기 때문입니다. 그런데 첫 자동 배포가 돌려면 스크립트가 서버에 먼저 있어야 합니다. 그래서 이때만 서버의 저장소를 브랜치의 커밋으로 맞춥니다.
+
+```bash
+cd ~/konglog
+git status --short --untracked-files=no
+git fetch origin feat/61-auto-deploy
+git checkout --detach FETCH_HEAD
+ls -l infra/server/deploy.sh
+```
+
+- 둘째 줄은 아무것도 나오지 않아야 합니다. 나오면 서버에서 손으로 고친 파일이 있는 것이니, 멈추고 그 파일부터 봅니다.
+- 이 브랜치는 `compose.yaml`과 `Caddyfile`을 바꾸지 않습니다. 그래서 돌고 있는 컨테이너에는 영향이 없습니다. 서버의 파일만 늘어납니다.
+- **풀 리퀘스트 #75는 "Create a merge commit"으로 합칩니다.** "Squash and merge"나 "Rebase and merge"로 합치면 서버가 맞춰 둔 커밋이 `main`의 기록에 남지 않습니다. 그러면 `deploy.sh`가 새 커밋을 "지금보다 옛 커밋"으로 보고 이미지만 바꾸고, 설정 파일은 브랜치의 것에 계속 머뭅니다. 그렇게 됐으면 서버에서 `cd ~/konglog && git fetch origin main && git checkout --detach origin/main`으로 한 번 맞춥니다.
+
 ## 2. 배포 전용 키 만들기
 
 내 컴퓨터에서 합니다. 저장소 폴더가 아닌 곳에서 만듭니다. 실수로 커밋되지 않게 하기 위해서입니다.
@@ -190,7 +206,7 @@ rm konglog_deploy_key konglog_deploy_key.pub
 | `Permission denied (publickey)` | 서버의 `~/.ssh/authorized_keys`에 배포용 줄이 있는지, GitHub의 `DEPLOY_SSH_KEY`가 그 짝인지. 짝이 맞는지 모르겠으면 2번부터 다시 합니다 |
 | `Host key verification failed` | 서버의 공개 키가 `DEPLOY_KNOWN_HOSTS`와 다릅니다. 서버를 새로 만들었으면 5번의 한 줄을 다시 만들어 넣습니다. 서버를 바꾼 적이 없는데 나오면 접속하지 말고 원인부터 찾습니다 |
 | `Load key ...: invalid format` 또는 `error in libcrypto` | `DEPLOY_SSH_KEY`가 잘려 들어갔습니다. 5번의 명령으로 다시 넣습니다 |
-| `No such file or directory`(deploy.sh) | 서버의 저장소에 스크립트가 없습니다. 1번을 봅니다 |
+| `No such file or directory`(deploy.sh) | 서버의 저장소에 스크립트가 없습니다. 1번을 봅니다. 자동 배포를 처음 넣는 중이면 1번의 "자동 배포를 처음 넣을 때"를 봅니다 |
 | `Connection timed out` | 서버가 꺼져 있거나 Lightsail 방화벽의 22번 포트가 닫혀 있습니다 |
 
 ## 키를 바꾸거나 없앨 때
