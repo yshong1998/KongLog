@@ -1,0 +1,21 @@
+# DB 백업을 한 번 돌리는 systemd 서비스. 같은 폴더의 타이머(konglog-backup.timer)가 매일 이 서비스를 시작한다.
+# systemd는 서버에서 프로그램을 켜고 끄는 일을 맡는 기본 프로그램이다.
+# 서버에 등록하는 방법은 infra/setup/05-db-backup.md에 있다. 등록한 뒤에 쓰는 명령:
+#   sudo systemctl start konglog-backup.service    지금 한 번 돌린다
+#   systemctl status konglog-backup.service        마지막 결과를 본다
+#   journalctl -u konglog-backup.service -n 50     기록을 본다
+[Unit]
+Description=KongLog DB backup to S3
+# 네트워크와 Docker가 준비된 뒤에 돈다.
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+# 한 번 돌고 끝나는 종류다. 스크립트가 실패로 끝나면 서비스도 실패로 남는다.
+Type=oneshot
+# 배포할 때와 같은 계정으로 돈다. root로 돌리지 않는다.
+User=ubuntu
+ExecStart=/home/ubuntu/konglog/infra/server/backup.sh
+# 평소에는 몇 초면 끝난다. 어딘가에서 멈춰 있으면 10분 뒤에 실패로 끝낸다.
+TimeoutStartSec=600
