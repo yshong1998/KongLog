@@ -11,9 +11,28 @@ spring:
     hibernate:
       # 테이블은 Flyway가 만든다. JPA는 엔티티와 테이블이 맞는지 확인만 한다.
       ddl-auto: validate
+  session:
+    # 이 시간 동안 요청이 없으면 로그인이 끝난다. 요청이 올 때마다 다시 이만큼으로 늘어난다.
+    timeout: 14d
+    jdbc:
+      # 세션 테이블은 Flyway가 만든다(V4). 라이브러리가 서버를 띄울 때 만들지 않게 한다.
+      initialize-schema: never
 
 server:
   port: 8080
+  servlet:
+    session:
+      cookie:
+        # 자바스크립트에서 세션 쿠키를 읽지 못하게 한다.
+        http-only: true
+        # HTTPS에서만 쿠키를 보낸다. 기본값은 켜짐이다.
+        # 로컬은 HTTP라서 ./gradlew bootRun이 끈다. 그 기본값은 build.gradle에 있다.
+        secure: ${SESSION_COOKIE_SECURE:true}
+        # 다른 사이트에서 보낸 요청 가운데 링크를 눌러 들어오는 것에만 쿠키를 보낸다.
+        same-site: lax
+        # 브라우저를 닫아도 쿠키가 남게 한다. 400일은 브라우저가 받아 주는 가장 긴 기간이다.
+        # 로그인이 언제 끝나는지는 이 값이 아니라 위의 spring.session.timeout이 정한다.
+        max-age: 400d
 
 konglog:
   cors:
