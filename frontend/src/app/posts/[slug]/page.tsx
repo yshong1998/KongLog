@@ -1,42 +1,14 @@
 import type { Metadata } from "next";
-import { cacheLife } from "next/cache";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 import { CopyLinkButton } from "@/components/copy-link-button";
 import { MarkdownBody } from "@/components/markdown/markdown-components";
 import { TableOfContents } from "@/components/table-of-contents";
-import { getPost, type Post } from "@/lib/api";
 import { formatDate } from "@/lib/date";
-import { renderMarkdown, type Heading } from "@/lib/markdown";
-import { tagPath } from "@/lib/routes";
-
-type LoadedPost = {
-  post: Omit<Post, "content">;
-  body: ReactNode;
-  headings: Heading[];
-};
-
-/**
- * 글을 받아 본문을 변환한 결과를 캐시한다. 글은 자주 바뀌지 않아서 1시간마다 새로 읽는다.
- * - 없는 글과 초안은 null이다. 곧 게시될 수 있어서 짧게(몇 분) 캐시한다.
- * - 연결 실패와 서버 오류는 던진다. 던진 결과는 캐시에 남지 않아서 다음 요청이 다시 시도한다.
- */
-async function loadPost(slug: string): Promise<LoadedPost | null> {
-  "use cache";
-  const result = await getPost(slug);
-  if (result.ok) {
-    cacheLife("hours");
-    const { content, ...post } = result.data;
-    const { body, headings } = await renderMarkdown(content);
-    return { post, body, headings };
-  }
-  if ("notFound" in result) {
-    cacheLife("minutes");
-    return null;
-  }
-  throw new Error(`글을 불러오지 못했어요: ${slug}`);
-}
+import { pageMetadata } from "@/lib/metadata";
+import { postPath, tagPath } from "@/lib/routes";
+import { loadPost, type LoadedPost } from "./load-post";
 
 export async function generateMetadata({
   params,
@@ -51,7 +23,18 @@ export async function generateMetadata({
   if (loaded === null) {
     return { title: "페이지를 찾을 수 없음" };
   }
-  return { title: loaded.post.title, description: loaded.post.summary };
+  const { post } = loaded;
+  return pageMetadata({
+    title: post.title,
+    description: post.summary,
+    // 주소에 적힌 값이 아니라 저장된 슬러그로 대표 주소를 만든다.
+    path: postPath(post.slug),
+    article: {
+      publishedTime: post.publishedAt,
+      modifiedTime: post.editedAt ?? undefined,
+      tags: post.tags,
+    },
+  });
 }
 
 /** 글 상세. 글 머리, 목차, 본문, 글 끝 동작 순서다. */

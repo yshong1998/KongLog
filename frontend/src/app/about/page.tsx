@@ -1,14 +1,15 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { Metadata } from "next";
 import { MarkdownBody } from "@/components/markdown/markdown-components";
 import { renderMarkdown } from "@/lib/markdown";
+import { pageMetadata } from "@/lib/metadata";
 import { AUTHOR_NAME, AUTHOR_TAGLINE } from "@/lib/site";
 
-export const metadata: Metadata = {
+export const metadata = pageMetadata({
   title: "소개",
   description: AUTHOR_TAGLINE,
-};
+  path: "/about",
+});
 
 /** 소개 본문 파일. 배포할 때만 바뀐다. */
 const ABOUT_FILE = path.join(process.cwd(), "src/content/about.md");
