@@ -2,8 +2,23 @@
 
 export const SITE_NAME = "KongLog";
 
+/**
+ * 사이트 주소. 끝에 슬래시가 없다. 예: "https://konglog.my"
+ * canonical 주소, 사이트맵, 공유용 이미지 주소처럼 주소 전체를 적어야 하는 곳에 쓴다.
+ *
+ * NEXT_PUBLIC_으로 시작하는 값은 빌드할 때 코드에 그대로 들어간다.
+ * 그래서 미리 만들어 두는 화면(홈, 소개)과 요청 때 만드는 화면(글 상세)이 같은 값을 쓴다.
+ * 값이 없거나 비어 있으면 로컬 개발 주소를 쓴다.
+ */
+export const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"
+).replace(/\/+$/, "");
+
 /** 블로그를 한 줄로 알리는 문구. 홈의 큰 제목과 검색 결과의 설명에 쓴다. */
 export const SITE_TAGLINE = "개발하다 만난 문제를 콩알만큼씩 적어 둬요.";
+
+/** 글 목록 화면을 알리는 문구. 검색 결과의 설명에 쓴다. */
+export const POSTS_DESCRIPTION = "KongLog에 올린 글을 태그로 골라 볼 수 있어요.";
 
 /** 홈 소개 영역에 보이는 한두 줄 소개. */
 export const SITE_INTRO =
