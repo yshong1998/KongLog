@@ -36,6 +36,59 @@ docker compose -f infra/local/compose.yaml exec -T db psql -U konglog -d konglog
 - 로컬 전용입니다. Flyway 파일이 아니라서 배포 환경의 DB에는 들어가지 않습니다.
 - 발행일이 같은 글, 태그가 없는 글처럼 일부러 넣어 둔 경우는 `infra/local/seed.sql` 맨 위에 적혀 있습니다.
 
+## 관리자 계정 만들기
+
+관리자 계정은 DB에 직접 넣습니다. 서버에는 계정을 만들거나 관리자 권한을 주는 기능이 없습니다. 서버를 한 번 실행해 테이블이 만들어진 뒤에 합니다.
+
+1. 비밀번호를 해시(복원할 수 없게 바꾼 값)로 바꿉니다. 비밀번호를 두 번 묻고, 입력한 글자는 화면에 보이지 않습니다.
+
+   ```bash
+   docker run --rm -it httpd:2.4-alpine htpasswd -nBC 10 admin
+   ```
+
+   `admin:$2y$10$...` 한 줄이 나옵니다. `admin:` 뒤의 `$2y$`부터 끝까지가 해시입니다. `admin`은 이 도구가 요구하는 자리 채우기라서 쓰이지 않습니다.
+
+2. 저장소 루트에서 DB에 접속합니다.
+
+   ```bash
+   docker compose -f infra/local/compose.yaml exec db psql -U konglog -d konglog
+   ```
+
+3. 접속한 화면에서 계정을 넣습니다. 해시 앞에 `{bcrypt}`를 붙입니다.
+
+   ```sql
+   insert into member (email, password_hash, is_admin)
+   values ('내 이메일', '{bcrypt}$2y$10$...', true);
+   ```
+
+- 해시는 2번으로 접속한 화면 안에서 붙여 넣습니다. 터미널 명령 줄에 직접 쓰면 `$` 뒤의 글자를 터미널이 다른 값으로 바꿉니다.
+- 비밀번호 원문은 어디에도 적지 않습니다. 저장소, 이슈, 문서에 넣지 않습니다.
+- 비밀번호를 바꿀 때는 1번을 다시 하고 `update member set password_hash = '{bcrypt}...' where lower(email) = lower('내 이메일');`을 실행합니다.
+- 이메일은 대소문자를 구분하지 않습니다. 대소문자만 다른 이메일로는 계정을 하나 더 만들 수 없습니다.
+- 관리자 여부(`is_admin`)를 DB에서 바꿔도 이미 로그인한 세션에는 반영되지 않습니다. 다시 로그인해야 합니다.
+
+## 로그인 확인하기
+
+브라우저 없이 명령으로 확인하는 방법입니다. 쿠키는 `cookies.txt`에 담습니다.
+
+```bash
+# 1. CSRF 토큰 받기. 응답의 token 값을 아래 명령의 <토큰> 자리에 넣습니다.
+curl -c cookies.txt -b cookies.txt http://localhost:8080/api/auth/csrf
+
+# 2. 로그인
+curl -c cookies.txt -b cookies.txt -H "X-CSRF-TOKEN: <토큰>" -H "Content-Type: application/json"   -d '{"email":"내 이메일","password":"내 비밀번호"}' http://localhost:8080/api/auth/login
+
+# 3. 내 정보. {"email":"...","admin":true}가 나옵니다.
+curl -b cookies.txt http://localhost:8080/api/auth/me
+
+# 4. 로그아웃. 로그인하면 앞서 받은 토큰은 쓸 수 없으니 1번을 다시 해서 새 토큰을 넣습니다.
+curl -c cookies.txt -b cookies.txt -X POST -H "X-CSRF-TOKEN: <새 토큰>" http://localhost:8080/api/auth/logout
+```
+
+- CSRF 토큰은 다른 사이트가 로그인한 사람의 브라우저를 이용해 몰래 보내는 요청을 막는 값입니다. 내용을 바꾸는 요청(`POST`, `PUT`, `DELETE`)에는 이 값을 `X-CSRF-TOKEN` 헤더에 넣어야 하고, 없으면 403입니다.
+- 3번까지 한 뒤 서버를 껐다 켜고 3번을 다시 해도 로그인이 유지됩니다. 세션을 DB에 저장하기 때문입니다.
+- 14일 동안 요청이 없으면 로그인이 끝납니다. 요청이 올 때마다 다시 14일로 늘어납니다.
+
 ## 명령
 
 | 명령 | 하는 일 |
@@ -44,13 +97,13 @@ docker compose -f infra/local/compose.yaml exec -T db psql -U konglog -d konglog
 | `./gradlew test` | 테스트. 로컬 DB가 떠 있어야 합니다 |
 | `./gradlew build` | 테스트 후 실행 파일 만들기 |
 
-테스트는 로컬 DB 안의 `konglog_test` 스키마(테이블을 담는 별도 공간)만 씁니다. 개발하며 넣어 둔 글과 섞이지 않고, 테스트가 끝나면 넣은 데이터를 되돌립니다. 설정은 `src/test/resources/application-test.yaml`에 있습니다.
+테스트는 로컬 DB 안의 `konglog_test` 스키마(테이블을 담는 별도 공간)만 씁니다. 개발하며 넣어 둔 글과 섞이지 않고, 테스트가 끝나면 넣은 데이터를 되돌리거나 지웁니다. 설정은 `src/test/resources/application-test.yaml`에 있습니다.
 
 ## 구조
 
-- `src/main/java/my/konglog`: 코드. 기능별로 폴더를 나눕니다 (`post`, `tag`, `ping`)
+- `src/main/java/my/konglog`: 코드. 기능별로 폴더를 나눕니다 (`post`, `tag`, `member`, `auth`, `ping`)
 - `src/main/resources/application.yaml`: 설정
-- `src/main/resources/db/migration`: 테이블 변경 파일. `V2__add_member.sql`처럼 번호를 올려 추가하고, 한번 적용된 파일은 고치지 않습니다
+- `src/main/resources/db/migration`: 테이블 변경 파일. `V5__add_comment.sql`처럼 번호를 올려 추가하고, 한번 적용된 파일은 고치지 않습니다
 
 ## 설정값
 
@@ -60,3 +113,6 @@ docker compose -f infra/local/compose.yaml exec -T db psql -U konglog -d konglog
 | `DB_USERNAME` | `konglog` | DB 사용자 |
 | `DB_PASSWORD` | `konglog` | DB 비밀번호. 기본값은 로컬 전용입니다 |
 | `CORS_ALLOWED_ORIGINS` | 없음 (`./gradlew bootRun`에서는 `http://localhost:3000`) | 브라우저에서 API를 직접 부를 수 있는 주소. 쉼표로 여러 개를 넣습니다. 비어 있으면 어떤 주소도 허용하지 않습니다 |
+| `SESSION_COOKIE_SECURE` | `true` (`./gradlew bootRun`에서는 `false`) | 세션 쿠키를 HTTPS에서만 보낼지. 배포 환경은 HTTPS라서 기본값을 그대로 씁니다. 로컬은 HTTP라서 끕니다 |
+
+관리자 계정과 비밀번호는 환경 변수로 받지 않습니다. 위의 "관리자 계정 만들기"대로 DB에 넣습니다.
