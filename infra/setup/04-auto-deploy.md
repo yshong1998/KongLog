@@ -32,7 +32,7 @@
 ls -l ~/konglog/infra/server/deploy.sh
 ```
 
-`-rwxr-xr-x`로 시작하는 줄이 나오면 됩니다. `x`는 실행할 수 있다는 표시입니다. 파일이 없으면 저장소가 옛 상태입니다. `cd ~/konglog && git fetch origin main && git checkout --detach origin/main`으로 맞춥니다.
+`-rwxrwxr-x`처럼 `x`가 들어 있는 줄이 나오면 됩니다. `x`는 실행할 수 있다는 표시입니다. 파일이 없으면 저장소가 옛 상태입니다. `cd ~/konglog && git fetch origin main && git checkout --detach origin/main`으로 맞춥니다.
 
 ### 자동 배포를 처음 넣을 때 (풀 리퀘스트 #75가 합쳐지기 전)
 
@@ -179,12 +179,14 @@ gh variable set DEPLOY_KNOWN_HOSTS --env production --repo yshong1998/KongLog --
 - 화면에서 넣을 수도 있습니다. Environment `production`의 화면에서 "Add environment secret"에 `DEPLOY_SSH_KEY`를, "Add environment variable"에 `DEPLOY_KNOWN_HOSTS`를 넣습니다. 비밀 키는 파일의 첫 줄(`-----BEGIN OPENSSH PRIVATE KEY-----`)부터 마지막 줄까지 전부 넣습니다.
 - secret은 넣은 뒤에 다시 볼 수 없습니다. variable은 화면에서 다시 볼 수 있습니다.
 
-들어갔는지 봅니다. 이름과 넣은 때만 나옵니다.
+들어갔는지 봅니다. secret은 이름과 넣은 때만 나오고, variable은 값도 함께 나옵니다.
 
 ```bash
 gh secret list --env production --repo yshong1998/KongLog
 gh variable list --env production --repo yshong1998/KongLog
 ```
+
+- `DEPLOY_KNOWN_HOSTS`의 값이 `konglog.my ssh-ed25519 AAAA...`로, 빈칸으로 나뉜 세 덩이인지 봅니다. 마지막 덩이(`AAAA...`)만 들어가 있으면 `Deploy`가 `Host key verification failed`로 실패합니다. 워크플로가 이 값을 접속할 때 보는 파일(`known_hosts`)에 그대로 쓰는데, 그 파일은 한 줄이 "주소, 키 종류, 키" 순서여야 하기 때문입니다.
 
 ## 6. 내 컴퓨터의 키 파일 지우기
 
@@ -204,7 +206,7 @@ rm konglog_deploy_key konglog_deploy_key.pub
 | 메시지 | 볼 곳 |
 | --- | --- |
 | `Permission denied (publickey)` | 서버의 `~/.ssh/authorized_keys`에 배포용 줄이 있는지, GitHub의 `DEPLOY_SSH_KEY`가 그 짝인지. 짝이 맞는지 모르겠으면 2번부터 다시 합니다 |
-| `Host key verification failed` | 서버의 공개 키가 `DEPLOY_KNOWN_HOSTS`와 다릅니다. 서버를 새로 만들었으면 5번의 한 줄을 다시 만들어 넣습니다. 서버를 바꾼 적이 없는데 나오면 접속하지 말고 원인부터 찾습니다 |
+| `Host key verification failed` | 서버의 공개 키가 `DEPLOY_KNOWN_HOSTS`와 다릅니다. 먼저 값이 `konglog.my ssh-ed25519 AAAA...` 모양인지 봅니다(5번). 서버를 새로 만들었으면 5번의 한 줄을 다시 만들어 넣습니다. 서버를 바꾼 적이 없는데 나오면 접속하지 말고 원인부터 찾습니다 |
 | `Load key ...: invalid format` 또는 `error in libcrypto` | `DEPLOY_SSH_KEY`가 잘려 들어갔습니다. 5번의 명령으로 다시 넣습니다 |
 | `No such file or directory`(deploy.sh) | 서버의 저장소에 스크립트가 없습니다. 1번을 봅니다. 자동 배포를 처음 넣는 중이면 1번의 "자동 배포를 처음 넣을 때"를 봅니다 |
 | `Connection timed out` | 서버가 꺼져 있거나 Lightsail 방화벽의 22번 포트가 닫혀 있습니다 |
