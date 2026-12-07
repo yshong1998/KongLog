@@ -8,8 +8,10 @@
 | --- | --- |
 | `local/` | 로컬 개발용 DB. 실행 방법은 루트 [README.md](../README.md)의 "로컬에서 실행"에 있습니다 |
 | `docker/` | Docker 이미지를 만드는 파일 |
-| `server/` | 서버용 구성. Caddy, Next.js, Spring Boot, PostgreSQL을 함께 띄웁니다 |
+| `server/` | 서버용 구성. Caddy, Next.js, Spring Boot, PostgreSQL을 함께 띄웁니다. 배포 스크립트(`deploy.sh`)도 여기 있습니다 |
 | `setup/` | 서버를 처음 만들 때 한 일을 순서대로 적은 문서 |
+
+자동 검사와 자동 배포의 설정은 저장소 루트의 `.github/workflows/`에 있습니다.
 
 ## Docker 이미지
 
@@ -89,7 +91,7 @@ http://localhost:3000 에서 홈에 최근 글과 태그가 보이면 정상입�
 | 언제 | 하는 일 |
 | --- | --- |
 | 풀 리퀘스트를 올렸을 때 | 두 이미지가 만들어지는지만 확인합니다. 보관소에 올리지 않습니다 |
-| `main`에 합쳐졌을 때 | 두 이미지를 만들어 GitHub의 이미지 보관소(ghcr.io)에 올립니다 |
+| `main`에 합쳐졌을 때 | 검사가 통과하면 두 이미지를 만들어 GitHub의 이미지 보관소(ghcr.io)에 올리고, 이어서 서버에 반영합니다. 아래 "서버에 배포하기"에 있습니다 |
 
 올라가는 이름입니다.
 
@@ -100,6 +102,7 @@ ghcr.io/yshong1998/konglog-backend:<커밋 번호>
 
 - 태그(`:` 뒤의 값)는 그 이미지를 만든 커밋의 번호 40자입니다. `latest`는 쓰지 않습니다. 서버에 어느 커밋이 떠 있는지 알 수 있고, 이전 번호를 넣으면 이전 이미지로 돌아갈 수 있습니다.
 - `main`에 합쳐질 때마다 두 이미지가 같은 번호로 함께 올라갑니다. 프론트엔드만 바뀐 커밋에서도 백엔드 이미지가 올라갑니다. 서버에서는 두 이미지에 같은 번호를 쓰면 됩니다.
+- 번호가 없는 커밋도 있습니다. 풀 리퀘스트 안의 커밋, 검사가 실패한 커밋, 배포를 기다리다 취소된 커밋에는 이미지가 없습니다.
 - 올라간 이미지는 저장소 첫 화면 오른쪽의 "Packages"에서 봅니다.
 - 이미지는 공개로 둡니다. 공개 저장소의 코드로 만든 결과물만 들어 있고 비밀 값은 들어 있지 않습니다. 공개 이미지는 서버가 로그인 없이 받을 수 있어서, 서버에 둘 비밀 값이 하나 줄어듭니다.
 - 풀 리퀘스트에서 이 검사가 실패하면 이미지를 만드는 데 필요한 파일이 바뀐 것입니다. 실패한 단계의 기록을 보고, Dockerfile을 고쳐야 하면 인프라 세션이 맡습니다.
@@ -227,43 +230,135 @@ curl -skI https://localhost/api/ping | grep -i x-robots-tag
 
 ## 서버에 배포하기
 
-지금은 손으로 합니다. 자동으로 바꾸는 일은 이슈 #61에서 합니다.
+`main`에 합쳐지면 konglog.my에 저절로 반영됩니다. 설정은 [.github/workflows/deploy.yml](../.github/workflows/deploy.yml)에 있습니다. 처음 한 번 해 두는 준비(접속 키, GitHub의 비밀 값)는 [자동 배포](setup/04-auto-deploy.md)에 있습니다.
 
-서버에는 저장소가 `~/konglog`에 받아져 있고, 값은 `~/konglog/infra/server/.env`에 있습니다. 처음 띄운 순서는 [도메인 연결과 첫 배포](setup/03-domain-and-first-deploy.md)에 있습니다. 여기에는 그 뒤에 새 이미지로 바꾸는 순서를 적습니다.
+### 도는 순서
 
-1. 띄울 커밋 번호를 정합니다. 저장소의 "Actions"에서 `main`의 `Images` 실행이 성공했는지 보고, 그 커밋의 번호 40자를 복사합니다. 실패했거나 아직 돌고 있으면 그 번호의 이미지는 없습니다.
-2. 서버에 접속해 `~/konglog`로 갑니다. 이 뒤의 명령은 모두 여기서 돌립니다.
+`Deploy` 워크플로가 세 가지를 차례로 돌립니다. 앞의 것이 실패하면 뒤의 것은 돌지 않고, 서버는 그대로입니다.
+
+| 차례 | 하는 일 | 설정 |
+| --- | --- | --- |
+| 1. 검사 | 프론트엔드의 lint, 타입 검사, 빌드와 백엔드 테스트 | `ci.yml`을 부릅니다 |
+| 2. 이미지 | 이미지 두 개를 만들어 ghcr.io에 올립니다 | `images.yml`을 부릅니다 |
+| 3. 서버에 반영 | 서버에 SSH로 접속해 배포 스크립트를 돌리고, 밖에서 `https://konglog.my`와 `/api/ping`이 열리는지 봅니다 | `deploy.yml`, `server/deploy.sh` |
+
+- 풀 리퀘스트에서는 `Deploy`가 돌지 않습니다. 풀 리퀘스트에서는 `CI`와 `Images`가 각자 돌고, 비밀 값은 쓰이지 않습니다.
+- `main`에서는 `CI`와 `Images`가 따로 돌지 않습니다. `Deploy` 안에서 한 번만 돕니다. 같은 검사를 두 번 돌리지 않으려고 이렇게 이었습니다.
+- 한 번에 하나만 돕니다. 도는 중에 `main`에 또 합쳐지면 앞의 것이 끝난 뒤에 시작합니다. 기다리는 것이 둘 이상이면 가장 새것만 남고 나머지는 취소됩니다.
+- 접속 키는 Environment `production`에 있고, `main`에서 돈 작업만 꺼내 쓸 수 있습니다.
+
+### 서버에서 하는 일
+
+GitHub Actions는 서버에 커밋 번호 하나만 보냅니다. 나머지는 서버의 [server/deploy.sh](server/deploy.sh)가 합니다.
+
+1. 확인: 번호가 `main`에 있는 커밋인지, 서버에서 손으로 고친 파일이 없는지 봅니다.
+2. 새 이미지 받기: 그 번호의 프론트엔드와 백엔드 이미지를 받습니다. 받지 못하면 여기서 멈추고, 바뀐 것은 없습니다.
+3. 설정 파일 맞추기: 서버의 저장소(`~/konglog`)를 그 커밋으로 옮깁니다. `compose.yaml`과 `Caddyfile`이 따라옵니다.
+4. 컨테이너 다시 띄우기: `.env`의 이미지 두 줄을 새 번호로 바꾸고 `docker compose up -d`를 돌립니다. 프론트엔드와 백엔드만 다시 만들어집니다. `Caddyfile`이 바뀌었으면 Caddy도 다시 켭니다.
+5. 응답 확인: 서버 안에서 화면과 `/api/ping`을 불러, 답할 때까지 길게는 3분을 기다립니다.
+6. 옛 이미지 지우기: 지금 쓰는 것과 바로 전 것만 남기고 더 옛 이미지를 지웁니다.
+
+- DB는 다시 만들어지지 않습니다. DB 데이터와 인증서는 볼륨에 있고, 스크립트는 볼륨을 건드리지 않습니다.
+- Caddy와 PostgreSQL의 이미지는 `compose.yaml`에서 버전을 바꿨을 때만 바뀝니다. 스크립트는 프론트엔드와 백엔드 이미지만 새로 받습니다.
+- 테이블 변경은 새 백엔드가 뜨면서 Flyway가 합니다.
+- 배포하는 동안 `/api`가 잠깐 끊깁니다. 내 컴퓨터(CPU 10개)에서는 5초쯤 502가 나왔습니다. 서버(CPU 2개)에서는 아직 재지 못했습니다. 서버를 다시 켰을 때 백엔드가 뜨는 데 30초쯤 걸렸으므로 그쯤으로 봅니다.
+- 배포한 뒤 서버의 저장소는 브랜치가 아니라 커밋 하나를 가리킵니다(`git status`에 `HEAD detached at ...`로 나옵니다). 정상입니다. 지금 어느 커밋의 설정으로 떠 있는지가 그대로 보입니다.
+- 스크립트를 고친 커밋은 그 다음 배포부터 새 스크립트로 돕니다. 배포를 시작할 때 서버에 있던 스크립트가 끝까지 돌기 때문입니다.
+
+### 결과 보기
+
+- 저장소의 "Actions"에서 `Deploy` 실행을 엽니다. "서버에 반영"의 "서버에서 새 이미지로 교체" 단계에 스크립트의 출력이 그대로 있습니다.
+- 저장소 첫 화면 오른쪽의 "Deployments"에 `production`의 배포 기록이 쌓입니다.
+- 실패하면 GitHub가 메일로 알립니다(GitHub 알림 설정의 기본값입니다).
+
+### 실패했을 때
+
+| 실패한 곳 | 서버의 상태 | 할 일 |
+| --- | --- | --- |
+| 검사, 이미지 | 그대로 | 기록을 보고 코드를 고쳐 다시 올립니다 |
+| 서버 접속 (`Permission denied`, `Host key verification failed`, 시간 초과) | 그대로 | 접속 키와 서버의 공개 키가 맞는지 봅니다. [자동 배포](setup/04-auto-deploy.md)의 "걸리는 곳"에 있습니다 |
+| `main에 없는 커밋이다`, `이미지를 받지 못했다`, `서버에서 고친 파일이 있다`, `다른 배포가 돌고 있다` | 그대로 | 메시지에 적힌 대로 합니다. 일시적인 문제였으면 "Actions"에서 "Re-run failed jobs"로 다시 돌립니다 |
+| `설정이 맞지 않는다` | 컨테이너는 그대로, 설정 파일만 새 커밋 | 새로 필요한 환경 변수를 서버의 `.env`에 넣고 다시 돌립니다. 아래 "새 환경 변수가 필요할 때"에 있습니다 |
+| `기다려도 답이 없다` | 새 이미지로 바뀌었지만 답하지 않음 | 서버에서 기록을 보고, 바로 고칠 수 없으면 아래대로 되돌립니다 |
+
+서버에서 기록을 보는 명령입니다. 기록에 비밀 값이 섞여 있을 수 있으므로 다른 곳에 붙일 때는 먼저 읽어 봅니다.
+
+```bash
+cd ~/konglog
+docker compose -f infra/server/compose.yaml ps
+docker compose -f infra/server/compose.yaml logs --tail 100 backend
+```
+
+### 이전 이미지로 되돌리기
+
+새로 올라간 것이 잘못됐을 때, 서버에서 배포 스크립트에 이전 번호를 넣어 손으로 돌립니다.
+
+1. 되돌릴 번호를 찾습니다. 문제가 된 `Deploy` 실행의 "서버에서 새 이미지로 교체" 단계 첫 줄에 `지금 떠 있는 것: <번호>`로 적혀 있습니다. 그 배포가 바꾸기 전의 번호입니다.
+2. 서버에 접속해서 돌립니다.
    ```bash
-   cd ~/konglog
+   ~/konglog/infra/server/deploy.sh <이전 번호 40자>
    ```
-3. `infra/server/`의 설정 파일(`compose.yaml`, `Caddyfile`)이 바뀌었으면 받습니다. `.env`는 건드리지 않습니다.
+3. 끝에 `끝났다`가 나오고 표의 이미지가 이전 번호면 된 것입니다. 밖에서도 봅니다.
    ```bash
-   git pull
-   ```
-4. `.env`의 이미지 두 줄을 새 번호로 바꿉니다. `<커밋 번호>`를 1번의 값으로 바꿔 넣습니다. 두 줄에 같은 번호를 씁니다.
-   ```bash
-   sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=ghcr.io/yshong1998/konglog-frontend:<커밋 번호>|" infra/server/.env
-   sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=ghcr.io/yshong1998/konglog-backend:<커밋 번호>|" infra/server/.env
-   ```
-5. 새 이미지를 받고, 바뀐 것만 다시 띄웁니다.
-   ```bash
-   docker compose -f infra/server/compose.yaml config -q
-   docker compose -f infra/server/compose.yaml pull
-   docker compose -f infra/server/compose.yaml up -d
-   ```
-6. 1분쯤 뒤에 확인합니다.
-   ```bash
-   docker compose -f infra/server/compose.yaml ps
    curl -s https://konglog.my/api/ping
    ```
 
+- 이미지만 되돌아갑니다. 설정 파일(`compose.yaml`, `Caddyfile`)은 새 커밋의 것 그대로입니다. 스크립트가 `설정 파일은 그대로 두고 이미지만 바꾼다`고 알려 줍니다. 설정 파일이 문제라면 고친 풀 리퀘스트를 올려 앞으로 고칩니다.
+- DB의 테이블 변경은 되돌아가지 않습니다. 잘못된 배포에 테이블 변경이 들어 있었다면, 이전 백엔드가 바뀐 테이블에서 뜨는지는 변경 내용에 따라 다릅니다. 해 보지 못했습니다.
+- 바로 전 이미지는 서버에 남아 있어서 다시 받지 않습니다. 더 옛 번호는 ghcr.io에서 다시 받습니다.
+- 되돌린 뒤에 `main`에 무엇이든 합쳐지면 다시 최신으로 배포됩니다. 되돌리기는 급한 불을 끄는 것이고, 원인을 고치거나 문제의 변경을 되돌리는(revert) 풀 리퀘스트를 올려야 끝납니다.
+
+### 새 환경 변수가 필요할 때
+
+배포는 서버의 `.env`에서 이미지 두 줄만 바꿉니다. 다른 값은 사람이 넣습니다.
+
+1. 풀 리퀘스트에서 `server/compose.yaml`과 `server/.env.example`에 이름을 추가합니다. 값은 적지 않습니다.
+2. 합치기 전에 서버의 `~/konglog/infra/server/.env`에 값을 넣습니다. 쓰이지 않는 값이 먼저 들어가 있는 것은 문제가 없습니다.
+3. 합칩니다.
+
+순서가 바뀌어 값 없이 합쳐졌으면, 꼭 필요한 값으로 표시해 둔 것(`${이름:?...}`)은 배포가 `설정이 맞지 않는다`로 멈추고 돌던 것은 그대로 돕니다. 값을 넣고 "Re-run failed jobs"로 다시 돌립니다.
+
+### 손으로 하는 방법
+
+GitHub Actions를 쓸 수 없을 때는 서버에서 같은 스크립트를 돌립니다. 번호는 이미지가 올라간 `main`의 커밋이어야 합니다.
+
+```bash
+~/konglog/infra/server/deploy.sh <커밋 번호 40자>
+```
+
+스크립트도 쓸 수 없을 때는 명령을 하나씩 돌립니다. `~/konglog`에서 합니다.
+
+```bash
+cd ~/konglog
+git fetch origin main
+git checkout --detach <커밋 번호>
+sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=ghcr.io/yshong1998/konglog-frontend:<커밋 번호>|" infra/server/.env
+sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=ghcr.io/yshong1998/konglog-backend:<커밋 번호>|" infra/server/.env
+docker compose -f infra/server/compose.yaml config -q
+docker compose -f infra/server/compose.yaml up -d
+docker compose -f infra/server/compose.yaml ps
+curl -s https://konglog.my/api/ping
+```
+
 - `config`에는 꼭 `-q`를 붙입니다. 빼면 `.env`의 비밀번호가 화면에 나옵니다.
-- `up -d`는 이미지나 설정이 바뀐 컨테이너만 다시 만듭니다. 그동안 그 컨테이너로 가는 요청은 잠깐 끊깁니다. DB는 이미지가 그대로라 다시 만들어지지 않습니다.
-- DB 데이터와 인증서는 볼륨에 있어서 남습니다. `down -v`는 볼륨까지 지우므로 쓰지 않습니다.
-- 이전 번호를 넣고 4번부터 다시 하면 이전 이미지로 돌아갑니다.
-- 새 번호로 바꾸는 이 순서는 아직 서버에서 돌려 보지 못했습니다. 처음 띄울 때 쓴 명령과 같은 명령이지만, 돌고 있는 것을 바꾸는 것은 이슈 #61에서 처음 해 봅니다.
+- `down -v`는 볼륨(DB 데이터, 인증서)까지 지우므로 쓰지 않습니다.
 
 서버를 다시 켜면 네 가지가 저절로 다시 뜹니다. 따로 할 일이 없습니다. 2026-12-03에 다시 켜 봤을 때 화면은 20초쯤, `/api`는 35초쯤 끊겼습니다.
+
+### 확인한 것과 확인하지 못한 것
+
+2026-12-03 기준입니다.
+
+| 무엇을 | 어디서 | 결과 |
+| --- | --- | --- |
+| 배포 스크립트: 이미지 바꾸기, 설정 파일 맞추기, Caddyfile이 바뀌었을 때, 같은 번호 다시, 되돌리기, 옛 이미지 지우기 | 내 컴퓨터 안에 서버와 같은 버전(Docker 29.10.1, Compose v5.8.0)으로 만든 시험 환경 | 됩니다 |
+| 배포 스크립트가 멈춰야 할 때 멈추는지: 틀린 번호, `main`에 없는 커밋, 이미지가 없는 커밋, 손으로 고친 파일, 겹친 배포, 빠진 환경 변수, 답하지 않는 컨테이너 | 같은 시험 환경 | 멈추고, 메시지에 적힌 상태 그대로입니다 |
+| 배포 전용 키로는 스크립트만 돌릴 수 있는지: 다른 명령, 명령 덧붙이기, 터미널 요청, 서버 공개 키가 다를 때 | 같은 시험 환경의 SSH 서버 | 모두 거절됩니다 |
+| 풀 리퀘스트에서 `CI`와 `Images`가 전과 같이 도는지 | 이 변경의 풀 리퀘스트 | 풀 리퀘스트 본문에 적습니다 |
+| `Deploy` 워크플로 전체 | GitHub Actions | 확인하지 못했습니다. `main`에 합쳐져야 처음 돕니다 |
+| 서버에서 끊기는 시간, 배포에 걸리는 시간 | 서버 | 재지 못했습니다. 첫 자동 배포 뒤에 적습니다 |
+
+시험 환경에서 `main`에 합쳐진 뒤의 커밋을 흉내 낼 때는, 그 번호의 이미지가 보관소에 없어서 받아 둔 이미지에 번호만 붙여 썼습니다. 진짜 번호(`9545018`, `e6b0638`)로 한 시험은 보관소에서 실제로 받았습니다.
 
 ## 서버를 처음부터 다시 만들 때
 
@@ -272,7 +367,15 @@ curl -skI https://localhost/api/ping | grep -i x-robots-tag
 1. [AWS 계정과 도메인](setup/01-aws-account-and-domain.md)
 2. [Lightsail 서버](setup/02-lightsail-server.md): 서버 만들기, 고정 IP, 방화벽, 스왑, Docker
 3. [도메인 연결과 첫 배포](setup/03-domain-and-first-deploy.md): 도메인이 서버를 가리키게 하기, 환경 변수 파일, 처음 띄우기, 확인
+4. [자동 배포](setup/04-auto-deploy.md): 배포 전용 접속 키, GitHub의 Environment와 비밀 값
 
 ## 비밀 값
 
 이 저장소는 누구나 볼 수 있습니다. 비밀번호, 토큰, 접속 키, 서버 주소는 문서에 적지 않고, 어디에 넣는지만 적습니다.
+
+| 값 | 두는 곳 |
+| --- | --- |
+| DB 계정과 비밀번호 | 서버의 `~/konglog/infra/server/.env` |
+| 배포 전용 접속 키 | GitHub 저장소의 Environment `production`의 secret `DEPLOY_SSH_KEY` |
+
+GitHub Actions의 기록도 누구나 볼 수 있습니다. 배포 스크립트는 비밀 값을 출력하지 않게 만들었습니다. 스크립트를 고칠 때도 `.env`의 내용이나 `docker compose config`의 결과를 출력하지 않습니다.
