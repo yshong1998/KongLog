@@ -8,10 +8,10 @@
 | --- | --- |
 | `local/` | 로컬 개발용 DB. 실행 방법은 루트 [README.md](../README.md)의 "로컬에서 실행"에 있습니다 |
 | `docker/` | Docker 이미지를 만드는 파일 |
-| `server/` | 서버용 구성. Caddy, Next.js, Spring Boot, PostgreSQL을 함께 띄웁니다. 배포 스크립트(`deploy.sh`)도 여기 있습니다 |
+| `server/` | 서버용 구성. Caddy, Next.js, Spring Boot, PostgreSQL을 함께 띄웁니다. 배포 스크립트(`deploy.sh`)와 DB 백업 스크립트(`backup.sh`)도 여기 있습니다 |
 | `setup/` | 서버를 처음 만들 때 한 일을 순서대로 적은 문서 |
 
-자동 검사와 자동 배포의 설정은 저장소 루트의 `.github/workflows/`에 있습니다.
+자동 검사, 자동 배포, 백업 확인의 설정은 저장소 루트의 `.github/workflows/`에 있습니다.
 
 ## Docker 이미지
 
@@ -360,6 +360,168 @@ curl -s https://konglog.my/api/ping
 
 시험 환경에서 `main`에 합쳐진 뒤의 커밋을 흉내 낼 때는, 그 번호의 이미지가 보관소에 없어서 받아 둔 이미지에 번호만 붙여 썼습니다. 진짜 번호(`9545018`, `e6b0638`)로 한 시험은 보관소에서 실제로 받았습니다.
 
+## DB 백업과 복구
+
+서버의 DB를 매일 한 번 내보내 S3(AWS의 파일 보관소)에 보관합니다. 서버가 한 대라서, 디스크에 문제가 생기면 이 백업이 유일한 복구 수단입니다.
+
+버킷과 권한을 만들고 서버에 등록하는 순서, 복구 연습은 [DB 백업](setup/05-db-backup.md)에 있습니다. 여기에는 등록한 뒤의 일을 적습니다.
+
+### 도는 순서
+
+| 때 | 누가 | 하는 일 |
+| --- | --- | --- |
+| 매일 19:00 UTC (한국 시각 새벽 4시) | 서버의 타이머(`server/konglog-backup.timer`) | 백업 스크립트(`server/backup.sh`)를 돌립니다 |
+| 이어서 | 백업 스크립트 | DB를 파일 하나로 내보내고, 끝까지 읽히는지 확인한 뒤, S3 버킷의 `daily/` 아래에 올립니다 |
+| 매일 21:17 UTC | GitHub Actions의 `Backup check` (`.github/workflows/backup-check.yml`) | 가장 새 백업이 25시간 안에 올라온 것인지, 1KB보다 큰지 봅니다. 아니면 실패합니다 |
+| 올린 지 30일 뒤 | S3에 걸어 둔 규칙 | 파일을 지웁니다 |
+
+- 내보내는 동안 블로그는 그대로 돕니다. DB를 멈추지 않습니다.
+- 올린 뒤 서버에는 파일을 남기지 않습니다.
+- 서버의 접속 키로는 올리기만 됩니다. 지난 백업을 읽거나 지울 수 없습니다. `Backup check`가 쓰는 접속 키로는 파일 목록만 볼 수 있습니다. 백업 파일을 받는 것은 AWS 콘솔에 로그인해서 합니다.
+- 올리는 도구(AWS CLI)는 서버에 설치하지 않고 올릴 때만 컨테이너로 띄웁니다. 메모리 상한은 256MB이고, 내 컴퓨터에서 쟀을 때 68MiB까지 썼습니다. 몇 초 돌고 사라집니다.
+- 하루에 한 번이라, 마지막 백업 뒤에 쓴 내용은 복구할 수 없습니다. 최대 24시간 치입니다.
+
+### 결과 보기
+
+서버에서 봅니다.
+
+```bash
+systemctl list-timers konglog-backup.timer
+journalctl -u konglog-backup.service -n 30 --no-pager
+```
+
+- 첫 줄은 다음에 도는 때(`NEXT`)와 마지막으로 돈 때(`LAST`)를 보여 줍니다.
+- 둘째 줄은 스크립트의 출력입니다. 잘 끝났으면 `올렸다: daily/<파일 이름>`과 `끝났다`가 있습니다.
+
+밖에서는 저장소의 "Actions"에서 `Backup check`의 실행을 봅니다. "가장 새 백업 보기" 단계에 가장 새 파일의 이름, 크기, 올라온 때가 나옵니다. 파일 자체는 AWS 콘솔의 S3에서 봅니다.
+
+지금 바로 한 번 백업하려면 서버에서 스크립트를 돌립니다.
+
+```bash
+~/konglog/infra/server/backup.sh
+```
+
+### 실패했을 때
+
+`Backup check`가 실패하면 GitHub가 메일로 알립니다. 메일이 오게 하는 설정은 [DB 백업](setup/05-db-backup.md)의 6번에 있습니다.
+
+| 나온 것 | 뜻 | 할 일 |
+| --- | --- | --- |
+| `가장 새 백업이 N시간 전 것이다` | 어제오늘 백업이 올라오지 않았습니다 | 서버에 접속해 `journalctl -u konglog-backup.service -n 50 --no-pager`로 기록을 봅니다. 서버에 접속되지 않으면 서버가 꺼진 것입니다 |
+| `백업이 하나도 없다` | `daily/` 아래가 비어 있습니다 | 위와 같습니다 |
+| `너무 작다` | 올라온 파일이 정상이 아닙니다 | 서버에서 `backup.sh`를 손으로 돌려 출력을 봅니다 |
+| `Secrets에 값이 없다`, 또는 `AccessDenied`처럼 AWS가 낸 메시지 | GitHub에 넣은 값이나 AWS의 권한이 맞지 않습니다 | [DB 백업](setup/05-db-backup.md)의 "걸리는 곳"을 봅니다 |
+
+서버의 기록에 나오는 메시지입니다. 어느 경우에도 올라간 것은 없고, DB와 블로그는 그대로입니다.
+
+| 메시지 | 할 일 |
+| --- | --- |
+| `backup.env 파일이 없다`, `BACKUP_BUCKET 값이 없다` | [DB 백업](setup/05-db-backup.md)의 4번대로 값을 넣습니다 |
+| `DB를 내보내지 못했다` | `docker compose -f infra/server/compose.yaml ps`로 `db`가 떠 있는지 봅니다 |
+| `내보낸 파일을 끝까지 읽지 못했다` | 디스크가 찼는지(`df -h /`) 봅니다. 다시 돌려 봅니다 |
+| `S3에 올리지 못했다` | 그 위의 AWS 메시지를 봅니다. [DB 백업](setup/05-db-backup.md)의 "걸리는 곳"에 메시지별로 있습니다 |
+| `다른 백업이 돌고 있다` | 앞의 것이 끝난 뒤에 다시 합니다 |
+
+고친 뒤에는 서버에서 `backup.sh`를 한 번 돌려 백업을 올리고, "Actions"의 `Backup check`에서 "Run workflow"로 다시 확인합니다.
+
+- 기록을 다른 곳에 옮길 때는 먼저 읽어 봅니다. 올리다 실패했을 때의 AWS 메시지에는 버킷 이름이 들어 있습니다.
+- GitHub는 공개 저장소에 60일 동안 아무 활동이 없으면 정해진 때에 도는 워크플로를 끕니다(GitHub 문서). 꺼지면 "Actions"의 `Backup check`에 다시 켜는 버튼이 나옵니다. 꺼져 있는 동안에도 백업은 서버에서 계속 돌고, 확인만 멈춥니다.
+
+### 복구하기
+
+두 경우가 있습니다. 어느 쪽이든 먼저 백업 파일을 서버로 가져옵니다.
+
+1. AWS 콘솔의 S3에서 버킷의 `daily/` 폴더를 열고, 되살릴 날의 파일을 골라 "Download"로 내 컴퓨터에 받습니다. 저장소 폴더가 아닌 곳에 받습니다.
+2. 내 컴퓨터에서 서버로 보냅니다. 서버의 홈 폴더에 `backup.dump`라는 이름으로 들어갑니다.
+   ```bash
+   scp -i <비밀 키 파일> <받은 파일> ubuntu@konglog.my:backup.dump
+   ```
+
+끝나면 서버의 `~/backup.dump`와 내 컴퓨터에 받은 파일을 지웁니다. 블로그의 모든 내용이 들어 있는 파일입니다.
+
+#### 돌고 있는 DB를 백업한 때로 되돌리기
+
+글을 잘못 지웠거나 DB의 내용이 망가졌을 때입니다. **백업한 때 뒤에 쓴 내용은 사라집니다.** 되돌리는 동안 `/api`가 멈춥니다. 서버에서 합니다.
+
+```bash
+cd ~/konglog
+~/konglog/infra/server/backup.sh
+docker compose -f infra/server/compose.yaml stop backend
+docker compose -f infra/server/compose.yaml exec -T db \
+  sh -c 'pg_restore --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction --exit-on-error' \
+  < ~/backup.dump
+docker compose -f infra/server/compose.yaml start backend
+```
+
+| 줄 | 하는 일 |
+| --- | --- |
+| 2 | 지금 상태를 먼저 백업해 둡니다. 되돌린 것이 잘못이었을 때 돌아올 곳입니다 |
+| 3 | 백엔드를 멈춥니다. 되돌리는 중에 DB를 쓰지 않게 합니다 |
+| 4~6 | 백업 파일로 DB를 되살립니다. 아무것도 나오지 않으면 된 것입니다 |
+| 7 | 백엔드를 다시 켭니다 |
+
+| 옵션 | 뜻 |
+| --- | --- |
+| `--clean --if-exists` | 지금 있는 테이블을 지우고 백업의 것으로 다시 만듭니다 |
+| `--no-owner` | 테이블의 주인을 지금 접속한 DB 계정으로 합니다. 백업한 때와 계정 이름이 달라도 됩니다 |
+| `--single-transaction` | 전부 되거나 전부 안 되게 합니다. 중간에 실패하면 DB는 되돌리기 전 그대로입니다 |
+| `--exit-on-error` | 하나라도 실패하면 멈춥니다 |
+
+확인합니다. 줄 수가 기대한 것과 같은지, 밖에서 열리는지 봅니다.
+
+```bash
+docker compose -f infra/server/compose.yaml exec -T db \
+  sh -c 'psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-align --tuples-only' \
+  < infra/server/table-counts.sql
+curl -s https://konglog.my/api/ping
+```
+
+- 백업이 지금의 백엔드보다 옛 테이블 구조일 때는, 백엔드가 다시 뜨면서 Flyway가 빠진 변경을 이어서 적용할 것으로 봅니다. 해 보지 못했습니다.
+- 백업이 지금의 백엔드보다 새 테이블 구조일 때(이미지를 이전 것으로 되돌려 둔 경우)는 백엔드가 뜨지 못할 수 있습니다. 해 보지 못했습니다.
+
+#### 새 서버에 되살리기
+
+서버를 잃어 처음부터 다시 만들 때입니다. 아래 "서버를 처음부터 다시 만들 때"의 순서 가운데 [도메인 연결과 첫 배포](setup/03-domain-and-first-deploy.md)의 "환경 변수 파일 만들기"까지 한 뒤, "띄우기" 대신 아래를 합니다.
+
+```bash
+cd ~/konglog
+docker compose -f infra/server/compose.yaml up -d --wait db
+docker compose -f infra/server/compose.yaml exec -T db \
+  sh -c 'pg_restore --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-owner --exit-on-error' \
+  < ~/backup.dump
+docker compose -f infra/server/compose.yaml up -d
+```
+
+| 줄 | 하는 일 |
+| --- | --- |
+| 2 | DB만 먼저 띄우고, 접속을 받을 때까지 기다립니다. 이때 DB는 비어 있습니다 |
+| 3~5 | 빈 DB에 백업을 되살립니다. 테이블과 Flyway의 기록까지 들어갑니다 |
+| 6 | 나머지를 띄웁니다. 백엔드의 Flyway는 테이블이 이미 있는 것을 보고 아무것도 바꾸지 않습니다 |
+
+그다음 [도메인 연결과 첫 배포](setup/03-domain-and-first-deploy.md)의 "밖에서 확인"부터 이어서 합니다.
+
+- 백엔드를 먼저 띄우면 Flyway가 빈 테이블을 만들어 버려서, 그 위에 되살리면 겹칩니다. 그렇게 됐으면 위의 "돌고 있는 DB를 백업한 때로 되돌리기"의 명령(`--clean --if-exists`가 든 것)으로 되살립니다.
+- 새 서버에도 백업을 다시 등록해야 합니다. [DB 백업](setup/05-db-backup.md)의 4번과 5번입니다. 버킷과 권한은 AWS에 그대로 있습니다. 접속 키는 옛 서버와 함께 잃었으니 새로 만듭니다.
+
+### 확인한 것과 확인하지 못한 것
+
+2026-12-07 기준입니다.
+
+| 무엇을 | 어디서 | 결과 |
+| --- | --- | --- |
+| 백업 스크립트: 내보내기, 파일 확인, 올리기, 임시 파일 지우기 | 내 컴퓨터 안에 서버와 같은 버전(Docker 29.10.1, Compose v5.8.0)으로 만든 시험 환경. S3 자리에는 S3를 흉내 내는 프로그램(moto 5.2.6) | 됩니다. 테스트용 글 26개가 든 DB에서 1~2초 걸리고 파일은 13,731바이트였습니다 |
+| 백업 스크립트가 멈춰야 할 때 멈추는지: `backup.env`가 없을 때, 버킷 이름이 비었을 때, DB가 꺼져 있을 때, 없는 버킷, S3에 닿지 못할 때, 겹쳐 돌 때 | 같은 시험 환경 | 멈추고, 올라간 것이 없습니다 |
+| 뒤가 끊긴 파일을 확인 단계가 잡는지 | 같은 시험 환경. 파일을 잘라서 넣어 봄 | 잡습니다. 목차만 보는 방법(`pg_restore --list`)은 잡지 못해서, 끝까지 읽는 방법으로 바꿨습니다 |
+| 복구 연습의 명령: 따로 띄운 빈 DB에 되살리고 줄 수 견주기 | 내 컴퓨터 | 테이블 4개의 줄 수가 원래와 같습니다. 되살리는 데 0.4초 걸렸습니다 |
+| 돌고 있는 DB를 백업한 때로 되돌리기 | 같은 시험 환경. 글을 일부러 지운 뒤에 함 | 줄 수가 원래와 같고, 백엔드가 다시 뜹니다 |
+| 새 서버에 되살리기: 빈 DB에 되살린 뒤 백엔드 띄우기. DB 계정 이름이 다를 때도 | 같은 시험 환경 | 줄 수가 원래와 같고, Flyway가 `No migration necessary`로 지나갑니다 |
+| 타이머 파일: 등록, 다음에 도는 때, 손으로 시작, 실패했을 때 실패로 남는지 | Ubuntu 24.04 컨테이너(systemd 255). 스크립트 자리에는 가짜를 둠 | 됩니다 |
+| `Backup check`의 판정: 새 백업이 있을 때, 오래됐을 때, 작을 때, 하나도 없을 때, 버킷이 없을 때 | 같은 시험 환경에서 워크플로의 명령만 떼어 돌림 | 있을 때만 통과합니다 |
+| 진짜 S3에 올리기, 올리기 전용 키가 다른 일을 거절하는지, 30일 뒤에 지워지는지 | AWS | 확인하지 못했습니다 |
+| 서버에서 타이머가 제때 도는지, 걸리는 시간과 파일 크기 | 서버 | 확인하지 못했습니다 |
+| `Backup check` 워크플로 전체와 실패 메일 | GitHub Actions | 확인하지 못했습니다. `main`에 합쳐져야 돕니다 |
+| 진짜 백업 파일로 하는 복구 연습 | 내 컴퓨터 | 하지 못했습니다. 백업이 이틀 치 쌓인 뒤에 하고 [DB 백업](setup/05-db-backup.md)의 "한 기록"에 적습니다 |
+
 ## 서버를 처음부터 다시 만들 때
 
 `setup/`의 문서를 번호 순서대로 따라 합니다. 콘솔 화면에서 손으로 한 일도 여기에 적습니다.
@@ -368,6 +530,9 @@ curl -s https://konglog.my/api/ping
 2. [Lightsail 서버](setup/02-lightsail-server.md): 서버 만들기, 고정 IP, 방화벽, 스왑, Docker
 3. [도메인 연결과 첫 배포](setup/03-domain-and-first-deploy.md): 도메인이 서버를 가리키게 하기, 환경 변수 파일, 처음 띄우기, 확인
 4. [자동 배포](setup/04-auto-deploy.md): 배포 전용 접속 키, GitHub의 Environment와 비밀 값
+5. [DB 백업](setup/05-db-backup.md): S3 버킷, 올리기 전용 권한, 타이머, 백업 확인, 복구 연습
+
+잃은 서버의 내용을 되살릴 때는 3번의 중간에 백업을 넣습니다. 위 "새 서버에 되살리기"에 있습니다.
 
 ## 비밀 값
 
@@ -377,5 +542,7 @@ curl -s https://konglog.my/api/ping
 | --- | --- |
 | DB 계정과 비밀번호 | 서버의 `~/konglog/infra/server/.env` |
 | 배포 전용 접속 키 | GitHub 저장소의 Environment `production`의 secret `DEPLOY_SSH_KEY` |
+| 백업 버킷 이름, 올리기 전용 접속 키 | 서버의 `~/konglog/infra/server/backup.env` |
+| 백업 버킷 이름, 목록 보기 전용 접속 키 | GitHub 저장소의 secret `BACKUP_BUCKET`, `BACKUP_CHECK_ACCESS_KEY_ID`, `BACKUP_CHECK_SECRET_ACCESS_KEY` |
 
 GitHub Actions의 기록도 누구나 볼 수 있습니다. 배포 스크립트는 비밀 값을 출력하지 않게 만들었습니다. 스크립트를 고칠 때도 `.env`의 내용이나 `docker compose config`의 결과를 출력하지 않습니다.
