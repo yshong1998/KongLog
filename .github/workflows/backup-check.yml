@@ -1,10 +1,10 @@
 # DB 백업이 어제오늘 올라왔는지 매일 확인한다. 올라오지 않았으면 이 워크플로가 실패하고, GitHub가 메일로 알린다.
 # 백업은 서버가 스스로 한다(infra/server/backup.sh, 매일 19:00 UTC). 여기서는 S3에 파일이 있는지만 본다.
 # 서버가 꺼져서 백업이 아예 돌지 않은 날도 여기서 걸린다.
-# - S3에는 접속 키 없이 들어간다. GitHub가 "이 저장소의 main에서 돈 작업"이라는 증명을 내주고, AWS가 그것을 보고 잠깐 쓸 권한을 준다(OIDC).
-# - 그 권한으로는 버킷의 파일 목록만 볼 수 있다. 파일을 받거나 지울 수 없다.
-# - 저장소의 Secrets 두 개를 쓴다. 풀 리퀘스트에서는 돌지 않는다.
-#     BACKUP_CHECK_ROLE_ARN: AWS에 만든 역할의 이름(ARN). 계정 번호가 들어 있어 기록에서 가린다.
+# - S3에는 목록 보기만 되는 접속 키로 들어간다. 그 키로는 파일을 받거나 올리거나 지울 수 없다.
+#   키 없이 들어가는 방법(OIDC)은 이 AWS 계정에서 쓸 수 없었다. 이유는 infra/setup/05-db-backup.md의 6번에 있다.
+# - 저장소의 Secrets 세 개를 쓴다. 풀 리퀘스트에서는 돌지 않는다.
+#     BACKUP_CHECK_ACCESS_KEY_ID, BACKUP_CHECK_SECRET_ACCESS_KEY: 목록 보기 전용 접속 키.
 #     BACKUP_BUCKET: 백업 버킷의 이름.
 # 만드는 순서와 실패했을 때 볼 곳은 infra/setup/05-db-backup.md에 있다.
 name: Backup check
@@ -27,26 +27,24 @@ jobs:
     if: github.repository == 'yshong1998/KongLog'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      # GitHub에 증명(OIDC 토큰)을 요청할 때 필요하다.
-      id-token: write
     steps:
-      - name: AWS 권한 받기
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ secrets.BACKUP_CHECK_ROLE_ARN }}
-          aws-region: ap-southeast-2
-          mask-aws-account-id: true
-
       # 가장 새 백업이 25시간 안의 것인지 본다.
       # 이 확인은 백업의 두 시간쯤 뒤에 돈다. 오늘 백업이 없으면 가장 새것이 어제 것(26시간 전)이라 여기서 걸린다.
       - name: 가장 새 백업 보기
         env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_CHECK_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_CHECK_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ap-southeast-2
           BACKUP_BUCKET: ${{ secrets.BACKUP_BUCKET }}
           MAX_AGE_HOURS: 25
           # 내용이 없는 DB를 내보내도 이보다는 크다. 이보다 작으면 잘못된 파일로 본다.
           MIN_BYTES: 1024
         run: |
+          # 값이 빠졌으면 AWS에 묻기 전에 멈춘다. 값은 출력하지 않는다.
+          if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ] || [ -z "$BACKUP_BUCKET" ]; then
+            echo "::error::저장소의 Secrets에 값이 없다. BACKUP_CHECK_ACCESS_KEY_ID, BACKUP_CHECK_SECRET_ACCESS_KEY, BACKUP_BUCKET 세 개가 있어야 한다."
+            exit 1
+          fi
           # 파일마다 "올라온 때, 크기, 이름"을 한 줄씩 받아, 올라온 때 순서로 세워 마지막 줄(가장 새것)을 고른다.
           newest=$(aws s3api list-objects-v2 \
             --bucket "$BACKUP_BUCKET" --prefix daily/ \
