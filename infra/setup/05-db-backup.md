@@ -19,15 +19,15 @@
 | 서버의 권한 | IAM 사용자 `konglog-backup-upload`. `daily/` 아래에 올리기만 됩니다 |
 | 올리는 도구 | AWS CLI. 서버에 설치하지 않고 이미지(`amazon/aws-cli:2.43.3`)로 띄웁니다 |
 | 실패를 아는 방법 | GitHub Actions의 `Backup check`가 매일 21:17 UTC에 S3를 보고, 새 백업이 없으면 실패합니다. GitHub가 메일로 알립니다 |
-| 확인하는 쪽의 권한 | IAM 역할 `konglog-backup-check`. 버킷의 파일 목록만 볼 수 있습니다 |
+| 확인하는 쪽의 권한 | IAM 사용자 `konglog-backup-check`. 버킷의 파일 목록만 볼 수 있습니다 |
 
 정한 이유입니다.
 
 - 보관 기간 30일: 문제를 한 달 뒤에 알아채도 그 전의 상태로 되돌릴 수 있습니다. 요금 차이는 거의 없습니다(아래 "요금").
 - 지우는 일을 서버가 아니라 S3의 규칙에 맡긴 것은, 서버의 키로는 아무것도 지울 수 없게 하기 위해서입니다. 서버의 키가 새더라도 지난 백업을 읽거나 지울 수 없습니다.
 - 서버의 키와 확인하는 쪽의 권한을 나눈 것도 같은 이유입니다. 서버는 올리기만, GitHub는 목록 보기만 합니다. 백업 파일을 받을 수 있는 것은 AWS 콘솔에 로그인한 사람뿐입니다.
-- GitHub에는 접속 키를 두지 않습니다. GitHub가 "이 저장소의 `main`에서 돈 작업"이라는 증명을 내주면, AWS가 그것을 보고 잠깐 쓸 권한을 줍니다(OIDC라고 부릅니다). 오래 두는 키가 하나 줄어듭니다.
-- Lightsail 서버에는 그런 방법을 쓸 수 없어서, 서버에는 접속 키를 둡니다. 대신 할 수 있는 일을 올리기 하나로 줄였습니다.
+- 서버와 GitHub 양쪽에 접속 키를 둡니다. 대신 키마다 할 수 있는 일을 하나로 줄였습니다. 서버의 키는 올리기, GitHub의 키는 목록 보기입니다.
+- GitHub에는 키 없이 들어가는 방법(OIDC)이 있지만, 이 AWS 계정에서는 쓸 수 없었습니다. 이유는 6번에 있습니다.
 - AWS CLI를 서버에 설치하지 않은 것은, 서버에 손으로 설치한 것을 늘리지 않기 위해서입니다. 버전이 스크립트에 적혀 있어 서버를 다시 만들어도 같은 것이 뜹니다.
 - 새벽 4시: 읽는 사람이 가장 적은 때입니다. 내보내는 동안 DB는 멈추지 않습니다.
 
@@ -35,6 +35,7 @@
 
 - 하루에 한 번이라, 마지막 백업 뒤에 쓴 내용은 복구할 수 없습니다. 최대 24시간 치입니다.
 - 서버의 키로 같은 이름의 파일을 다시 올려 덮어쓰는 것은 막지 못합니다. 파일 이름에 시각이 들어 있어 평소에는 일어나지 않지만, 키가 샜을 때는 가능합니다. 막으려면 버킷의 "버전 관리"(덮어써도 옛 내용을 남기는 기능)를 켭니다. 지우는 규칙이 복잡해져서 지금은 켜지 않았습니다.
+- GitHub의 키가 새면 백업 파일의 이름, 크기, 올라온 때를 볼 수 있습니다. 파일의 내용은 볼 수 없습니다.
 
 ## 요금
 
@@ -271,61 +272,21 @@ journalctl -u konglog-backup.service -n 20 --no-pager
 
 ## 6. GitHub가 매일 확인하게 하기
 
-### AWS에 GitHub를 알려 주기
+GitHub가 S3를 들여다볼 수 있게, 목록 보기만 되는 사용자와 접속 키를 만들어 GitHub에 넣습니다. 3번에서 서버용으로 한 것과 같은 방법입니다.
 
-AWS 계정에 "GitHub Actions가 내주는 증명을 받겠다"고 한 번 등록합니다.
+### 확인 전용 사용자 만들기
 
-1. IAM의 왼쪽에서 "Identity providers"를 열고 "Add provider"를 누릅니다.
-2. 종류에서 "OpenID Connect"를 고릅니다.
-3. "Provider URL"에 `https://token.actions.githubusercontent.com`을 넣습니다.
-4. "Audience"에 `sts.amazonaws.com`을 넣습니다.
-5. "Add provider"를 누릅니다.
+1. IAM의 왼쪽에서 "Users"를 열고 "Create user"를 누릅니다. 한국어 화면에서는 "IAM 사용자"입니다.
+2. "User name"에 `konglog-backup-check`를 넣습니다. 이 사용자가 콘솔에 로그인할 수 있게 하는 칸은 켜지 않습니다. "Next"를 누릅니다.
+3. 권한을 고르는 화면에서는 아무것도 고르지 않고 "Next"를 누른 뒤 "Create user"를 누릅니다.
 
-### 목록만 볼 수 있는 역할 만들기
-
-역할(Role)은 사용자와 달리 키가 없고, 조건에 맞는 쪽이 잠깐 빌려 쓰는 권한입니다.
-
-1. IAM의 왼쪽에서 "Roles"를 열고 "Create role"을 누릅니다.
-2. "Web identity"를 고릅니다.
-3. "Identity provider"에서 `token.actions.githubusercontent.com`을, "Audience"에서 `sts.amazonaws.com`을 고릅니다.
-4. GitHub 칸을 채웁니다.
-
-   | 칸 | 값 |
-   | --- | --- |
-   | GitHub organization | `yshong1998` |
-   | GitHub repository | `KongLog` |
-   | GitHub branch | `main` |
-
-5. "Next"를 누릅니다. 권한을 고르는 화면에서는 아무것도 고르지 않고 "Next"를 누릅니다.
-6. "Role name"에 `konglog-backup-check`를 넣고 "Create role"을 누릅니다.
-
-### 역할을 빌려 쓸 수 있는 조건 고치기
-
-**이 단계를 빼면 `Backup check`가 권한을 받지 못합니다.** 위에서 만든 조건은 저장소를 이름으로만 가리키는데, 이 저장소가 내는 증명에는 이름 뒤에 번호가 붙어 있습니다.
-
-1. "Roles"에서 `konglog-backup-check`를 눌러 들어가 "Trust relationships" 탭을 엽니다.
-2. "Edit trust policy"를 누릅니다.
-3. `token.actions.githubusercontent.com:sub`가 있는 줄을 찾습니다. 값이 `repo:yshong1998/KongLog:ref:refs/heads/main`으로 되어 있습니다.
-4. 그 값을 아래로 바꿉니다. 따옴표는 그대로 둡니다.
-
-   ```
-   repo:yshong1998@106438992/KongLog@1465129089:ref:refs/heads/main
-   ```
-
-5. "Update policy"를 누릅니다.
-
-- GitHub는 2026-07-15 뒤에 만든 저장소의 증명에 계정 번호(`106438992`)와 저장소 번호(`1465129089`)를 함께 적습니다. 저장소 이름을 바꾸거나 지우고 같은 이름으로 다시 만든 저장소와 구분하기 위해서입니다. 이 저장소는 2026-11-20에 만들었습니다.
-- 두 번호는 비밀이 아닙니다. 누구나 GitHub에서 볼 수 있습니다.
-- 이 저장소가 쓰는 모양은 아래 명령으로 확인했습니다. `sub_claim_prefix`에 `repo:yshong1998@106438992/KongLog@1465129089`가 나옵니다.
-  ```bash
-  gh api repos/yshong1998/KongLog/actions/oidc/customization/sub
-  ```
-- 끝의 `ref:refs/heads/main`은 "`main` 브랜치에서 돈 작업"이라는 뜻입니다. 다른 브랜치나 풀 리퀘스트에서 돈 작업은 이 역할을 빌릴 수 없습니다.
+3번에서 만든 `konglog-backup-upload`에 권한을 더하지 않고 사용자를 따로 만듭니다. 서버의 키로는 올리기만, GitHub의 키로는 목록 보기만 되게 하기 위해서입니다.
 
 ### 목록 보기만 허락하기
 
-1. `konglog-backup-check`의 "Permissions" 탭에서 "Add permissions" → "Create inline policy"를 누릅니다.
-2. "JSON"을 고르고 아래를 붙입니다. `<버킷 이름>`을 바꿉니다.
+1. "Users"에서 `konglog-backup-check`를 눌러 들어갑니다.
+2. "Permissions" 탭에서 "Add permissions" → "Create inline policy"를 누릅니다.
+3. "JSON"을 고르고, 들어 있는 내용을 지운 뒤 아래를 붙입니다. `<버킷 이름>`을 바꿉니다.
 
    ```json
    {
@@ -341,26 +302,40 @@ AWS 계정에 "GitHub Actions가 내주는 증명을 받겠다"고 한 번 등�
    }
    ```
 
-3. "Next"를 누르고, "Policy name"에 `list-backups-only`를 넣은 뒤 "Create policy"를 누릅니다.
-4. 역할의 첫 화면("Summary")에 있는 "ARN"을 복사해 둡니다. `arn:aws:iam::<숫자 12자리>:role/konglog-backup-check` 모양입니다. 가운데 숫자가 AWS 계정 번호라서 문서에 적지 않습니다.
+4. "Next"를 누르고, "Policy name"에 `list-backups-only`를 넣은 뒤 "Create policy"를 누릅니다.
+
+- `Resource`가 3번과 다릅니다. 끝에 `/daily/*`를 붙이지 않습니다. 목록 보기는 파일이 아니라 버킷에 주는 권한이기 때문입니다.
+- 받기(`s3:GetObject`), 올리기(`s3:PutObject`), 지우기(`s3:DeleteObject`)는 넣지 않습니다.
+
+### 접속 키 만들기
+
+1. `konglog-backup-check`의 "Security credentials" 탭에서 "Access keys"의 "Create access key"를 누릅니다.
+2. 쓰는 곳을 묻는 화면에서 "Other"를 고르고 "Next"를 누릅니다.
+3. 설명 칸에 `konglog github backup check`를 넣고 "Create access key"를 누릅니다.
+4. "Access key"와 "Secret access key" 두 값이 나옵니다. GitHub에 넣을 때까지 이 화면을 닫지 않습니다.
+
+두 값을 대화, 이슈, 문서에 붙이지 않습니다. ".csv 파일"로 내려받지 않습니다.
 
 ### GitHub에 값 넣기
 
-내 컴퓨터에서 합니다. 명령을 돌리면 값을 묻습니다. 그때 붙여 넣고 Enter를 누릅니다.
+내 컴퓨터에서 합니다. 명령을 하나씩 돌리면 값을 묻습니다. 그때 붙여 넣고 Enter를 누릅니다. 붙여 넣은 값은 화면에 보이지 않습니다.
 
 ```bash
-gh secret set BACKUP_CHECK_ROLE_ARN --repo yshong1998/KongLog
+gh secret set BACKUP_CHECK_ACCESS_KEY_ID --repo yshong1998/KongLog
+gh secret set BACKUP_CHECK_SECRET_ACCESS_KEY --repo yshong1998/KongLog
 gh secret set BACKUP_BUCKET --repo yshong1998/KongLog
 ```
 
 | 이름 | 넣을 값 |
 | --- | --- |
-| `BACKUP_CHECK_ROLE_ARN` | 위에서 복사한 ARN |
+| `BACKUP_CHECK_ACCESS_KEY_ID` | 위 화면의 "Access key" |
+| `BACKUP_CHECK_SECRET_ACCESS_KEY` | 위 화면의 "Secret access key" |
 | `BACKUP_BUCKET` | 버킷 이름 |
 
 - 화면에서 넣을 수도 있습니다. 저장소의 "Settings" → "Secrets and variables" → "Actions" → "New repository secret"입니다.
-- 둘 다 접속 키는 아닙니다. Secrets에 두는 것은 Actions의 기록(누구나 봅니다)에서 가려지게 하기 위해서입니다.
-- 들어갔는지는 `gh secret list --repo yshong1998/KongLog`로 봅니다. 이름만 나옵니다.
+- 서버의 `backup.env`에 넣은 키(3번)를 여기에 넣지 않습니다. 그 키로는 목록을 볼 수 없어서 확인이 실패합니다.
+- 들어갔는지는 `gh secret list --repo yshong1998/KongLog`로 봅니다. 이름만 나옵니다. 세 개가 다 있으면 AWS의 키 화면을 닫습니다.
+- 배포 전용 키와 달리 Environment에 넣지 않았습니다. Environment를 쓰는 작업은 돌 때마다 배포 기록이 하나씩 남는데, 이 확인은 매일 돕니다. 이 키로는 파일 목록만 볼 수 있어서 저장소의 secret으로 두었습니다.
 
 ### 실패 메일이 오게 되어 있는지 보기
 
@@ -380,6 +355,17 @@ GitHub의 알림 설정에 달려 있습니다. https://github.com/settings/noti
 3. 실행을 열어 "가장 새 백업 보기" 단계에 `백업이 제때 올라와 있다`가 나오면 됩니다.
 
 메일이 실제로 오는지 보려면 한 번 일부러 실패시켜 봅니다. `gh secret set BACKUP_BUCKET`에 없는 이름을 넣고 돌린 뒤, 메일을 확인하고 맞는 이름으로 되돌립니다.
+
+### 키 없이 들어가는 방법(OIDC)을 쓰지 않은 이유
+
+처음에는 GitHub에 키를 두지 않으려 했습니다. GitHub가 "이 저장소의 `main`에서 돈 작업"이라는 증명을 내주면 AWS가 그것을 보고 잠깐 쓸 권한을 주는 방법(OIDC)입니다. 2026-12-08에 해 보니 이 계정에서는 쓸 수 없었습니다.
+
+- 이 방법은 IAM의 "Identity providers"에 GitHub를 등록해야 합니다. 이 계정의 IAM 왼쪽 메뉴에는 "역할", "정책", "IAM 사용자", "루트 액세스 관리" 네 가지만 있고 그 메뉴가 없었습니다.
+- 그 메뉴를 찾아 열려고 하니 "고급 기능 활성화"가 필요하다고 나왔습니다.
+- 고급 기능은 계정을 유료 플랜으로 올린 뒤에만 켤 수 있습니다. 올리는 것과 켜는 것 모두 되돌릴 수 없고, 켜면 걸어 둔 지출 한도가 사라져 다시 만들 수 없습니다(AWS 문서). 무료 플랜을 고른 이유가 예상하지 못한 요금을 막는 것이어서([1. AWS 계정과 도메인](01-aws-account-and-domain.md)) 하지 않았습니다.
+- "Identity providers"가 고급 기능에 묶여 있다는 것은 콘솔의 안내로만 확인했습니다. AWS 문서에서는 찾지 못했습니다.
+
+나중에 유료 플랜으로 바꾸고 고급 기능을 켜게 되면 그때 OIDC로 옮기고 이 키를 지울 수 있습니다.
 
 ## 7. 복구 연습
 
@@ -450,20 +436,33 @@ docker rm -f konglog-restore-check
 | `Unable to locate credentials` | `backup.env`에 키 두 줄이 비어 있습니다 |
 | `Could not connect to the endpoint URL`, 시간 초과 | 서버에서 밖으로 나가는 네트워크를 봅니다. `AWS_DEFAULT_REGION`이 `ap-southeast-2`인지도 봅니다 |
 
-`Backup check`의 "AWS 권한 받기"에서 나오는 메시지입니다. 겪어 보고 적은 것이 아니라서 글자가 조금 다를 수 있습니다.
+`Backup check`의 "가장 새 백업 보기"에서 나오는 메시지입니다. 겪어 보고 적은 것이 아니라서 글자가 조금 다를 수 있습니다. AWS의 메시지가 나온 뒤에는 이어서 `백업이 하나도 없다`도 함께 나옵니다. AWS의 메시지를 먼저 봅니다.
 
 | 메시지 | 볼 곳 |
 | --- | --- |
-| `Not authorized to perform sts:AssumeRoleWithWebIdentity` | 6번의 "역할을 빌려 쓸 수 있는 조건 고치기"를 봅니다. `sub` 값이 한 글자도 다르지 않아야 합니다 |
-| `No OpenIDConnect provider found in your account` | 6번의 "AWS에 GitHub를 알려 주기"를 하지 않았거나 주소가 다릅니다 |
-| `Credentials could not be loaded` | `BACKUP_CHECK_ROLE_ARN`이 비어 있습니다. `gh secret list`로 봅니다 |
+| `저장소의 Secrets에 값이 없다` | 6번의 "GitHub에 값 넣기"에서 세 개가 다 들어갔는지 `gh secret list`로 봅니다 |
+| `InvalidAccessKeyId`, `SignatureDoesNotMatch` | 키 두 값이 잘못 들어갔습니다. 6번에서 키를 새로 만들어 다시 넣습니다 |
+| `AccessDenied` ... `ListObjectsV2` | 6번의 "목록 보기만 허락하기"에서 버킷 이름을 봅니다. 서버용 키(3번)를 넣었을 때도 이렇게 나옵니다 |
+| `NoSuchBucket` | `BACKUP_BUCKET`의 이름이 틀렸습니다 |
 
-"가장 새 백업 보기"에서 `AccessDenied` ... `ListObjectsV2`가 나오면 6번의 "목록 보기만 허락하기"에서 버킷 이름을 봅니다.
+AWS 콘솔에서 권한을 만들 때 나오는 메시지입니다.
+
+| 메시지 | 볼 곳 |
+| --- | --- |
+| `The specified value for policyDocument is invalid. It must contain only printable ASCII characters.` | 붙여 넣은 JSON에 한글이 남아 있습니다. `<버킷 이름>`을 바꾸지 않았는지 봅니다. 3번에서 겪었습니다(2026-12-08) |
 
 ## 키를 바꾸거나 없앨 때
 
+서버의 키(올리기 전용)입니다.
+
 1. IAM의 `konglog-backup-upload` → "Security credentials"에서 새 키를 만듭니다(3번).
 2. 서버의 `backup.env`에 새 값을 넣고 `backup.sh`를 한 번 돌려 봅니다.
+3. 옛 키를 "Deactivate"한 뒤 "Delete"합니다.
+
+GitHub의 키(목록 보기 전용)입니다.
+
+1. IAM의 `konglog-backup-check` → "Security credentials"에서 새 키를 만듭니다(6번).
+2. `gh secret set`으로 `BACKUP_CHECK_ACCESS_KEY_ID`와 `BACKUP_CHECK_SECRET_ACCESS_KEY`를 다시 넣고, "Actions"의 `Backup check`를 "Run workflow"로 한 번 돌려 봅니다.
 3. 옛 키를 "Deactivate"한 뒤 "Delete"합니다.
 
 ## 한 기록
@@ -474,17 +473,20 @@ docker rm -f konglog-restore-check
 - 5번의 `link`, `enable --now`, `list-timers`, `start`는 Ubuntu 24.04 컨테이너(systemd 255)에서 해 봤습니다. 이때 `backup.sh` 자리에는 한 줄만 찍는 가짜 스크립트를 두었습니다.
 - 1, 2, 3, 6번의 콘솔 순서는 AWS와 GitHub의 문서를 보고 적었고, 해 보지 않았습니다. 흉내 내는 프로그램은 권한을 검사하지 않아서, 4번의 "키가 올리기만 되는지 보기"도 AWS에서 해 봐야 압니다.
 
+2026-12-08에 6번을 바꿨습니다. GitHub가 키 없이 들어가는 방법(OIDC)에서 목록 보기 전용 접속 키로 바꿨습니다. 이유는 6번의 "키 없이 들어가는 방법(OIDC)을 쓰지 않은 이유"에 있습니다.
+
+- 바꾼 워크플로는 `main`에 합쳐져야 돌릴 수 있어서 아직 돌려 보지 못했습니다. 6번의 새 콘솔 순서는 3번에서 실제로 해 본 것과 같은 화면입니다.
+- 실제로 한 날짜와 결과(파일 크기, 걸린 시간, 복구 연습)는 백업이 이틀 치 쌓인 뒤에 여기에 적습니다.
+
 ## 참고한 문서
 
-2026-12-07에 확인했습니다.
+2026-12-07에 확인했습니다. 고급 기능과 유료 플랜의 두 문서는 2026-12-08에 확인했습니다.
 
 - [S3 버킷 만들기](https://docs.aws.amazon.com/AmazonS3/latest/userguide/creating-bucket.html)
 - [S3 수명 주기 규칙 걸기](https://docs.aws.amazon.com/AmazonS3/latest/userguide/how-to-set-lifecycle-configuration-intro.html)
 - [IAM 사용자의 접속 키 관리](https://docs.aws.amazon.com/IAM/latest/UserGuide/access-keys-admin-managed.html)
-- [IAM에 OIDC 제공자 추가](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_create_oidc.html)
-- [OIDC용 역할 만들기](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-idp_oidc.html)
-- [GitHub Actions에서 AWS에 OIDC로 접속하기](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws)
-- [GitHub Actions의 OIDC 증명에 들어가는 값](https://docs.github.com/en/actions/reference/security/oidc)
+- [AWS 고급 기능 켜기](https://docs.aws.amazon.com/accounts/latest/reference/activate-advanced-features.html)
+- [AWS 계정을 유료 플랜으로 올리기](https://docs.aws.amazon.com/accounts/latest/reference/upgrade-account.html)
 - [정해진 때에 도는 워크플로](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
 - [GitHub Actions 알림 설정](https://docs.github.com/en/subscriptions-and-notifications/how-tos/managing-github-actions-notifications)
 - [AWS 요금표(S3, 시드니)](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/ap-southeast-2/index.json)

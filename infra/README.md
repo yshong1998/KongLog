@@ -377,7 +377,7 @@ curl -s https://konglog.my/api/ping
 
 - 내보내는 동안 블로그는 그대로 돕니다. DB를 멈추지 않습니다.
 - 올린 뒤 서버에는 파일을 남기지 않습니다.
-- 서버의 접속 키로는 올리기만 됩니다. 지난 백업을 읽거나 지울 수 없습니다. 백업 파일을 받는 것은 AWS 콘솔에 로그인해서 합니다.
+- 서버의 접속 키로는 올리기만 됩니다. 지난 백업을 읽거나 지울 수 없습니다. `Backup check`가 쓰는 접속 키로는 파일 목록만 볼 수 있습니다. 백업 파일을 받는 것은 AWS 콘솔에 로그인해서 합니다.
 - 올리는 도구(AWS CLI)는 서버에 설치하지 않고 올릴 때만 컨테이너로 띄웁니다. 메모리 상한은 256MB이고, 내 컴퓨터에서 쟀을 때 68MiB까지 썼습니다. 몇 초 돌고 사라집니다.
 - 하루에 한 번이라, 마지막 백업 뒤에 쓴 내용은 복구할 수 없습니다. 최대 24시간 치입니다.
 
@@ -410,7 +410,7 @@ journalctl -u konglog-backup.service -n 30 --no-pager
 | `가장 새 백업이 N시간 전 것이다` | 어제오늘 백업이 올라오지 않았습니다 | 서버에 접속해 `journalctl -u konglog-backup.service -n 50 --no-pager`로 기록을 봅니다. 서버에 접속되지 않으면 서버가 꺼진 것입니다 |
 | `백업이 하나도 없다` | `daily/` 아래가 비어 있습니다 | 위와 같습니다 |
 | `너무 작다` | 올라온 파일이 정상이 아닙니다 | 서버에서 `backup.sh`를 손으로 돌려 출력을 봅니다 |
-| "AWS 권한 받기" 단계에서 실패 | GitHub가 AWS의 권한을 받지 못했습니다 | [DB 백업](setup/05-db-backup.md)의 "걸리는 곳"을 봅니다 |
+| `Secrets에 값이 없다`, 또는 `AccessDenied`처럼 AWS가 낸 메시지 | GitHub에 넣은 값이나 AWS의 권한이 맞지 않습니다 | [DB 백업](setup/05-db-backup.md)의 "걸리는 곳"을 봅니다 |
 
 서버의 기록에 나오는 메시지입니다. 어느 경우에도 올라간 것은 없고, DB와 블로그는 그대로입니다.
 
@@ -543,6 +543,6 @@ docker compose -f infra/server/compose.yaml up -d
 | DB 계정과 비밀번호 | 서버의 `~/konglog/infra/server/.env` |
 | 배포 전용 접속 키 | GitHub 저장소의 Environment `production`의 secret `DEPLOY_SSH_KEY` |
 | 백업 버킷 이름, 올리기 전용 접속 키 | 서버의 `~/konglog/infra/server/backup.env` |
-| 백업 버킷 이름, 백업 확인용 역할의 이름(ARN) | GitHub 저장소의 secret `BACKUP_BUCKET`, `BACKUP_CHECK_ROLE_ARN` |
+| 백업 버킷 이름, 목록 보기 전용 접속 키 | GitHub 저장소의 secret `BACKUP_BUCKET`, `BACKUP_CHECK_ACCESS_KEY_ID`, `BACKUP_CHECK_SECRET_ACCESS_KEY` |
 
 GitHub Actions의 기록도 누구나 볼 수 있습니다. 배포 스크립트는 비밀 값을 출력하지 않게 만들었습니다. 스크립트를 고칠 때도 `.env`의 내용이나 `docker compose config`의 결과를 출력하지 않습니다.
