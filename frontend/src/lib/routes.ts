@@ -15,11 +15,25 @@ export function postPath(slug: string): string {
 /** 글 목록 화면의 주소. */
 export const POSTS_PATH = "/posts";
 
+/** 관리자 글 관리 화면의 주소. */
+export const ADMIN_POSTS_PATH = "/admin/posts";
+
+/** 새 글을 쓰는 에디터의 주소. */
+export const NEW_POST_PATH = `${ADMIN_POSTS_PATH}/new`;
+
+/** 글 하나를 고치는 에디터의 주소. 글은 슬러그가 아니라 id로 가리킨다. 초안은 슬러그가 없을 수 있다. */
+export function editPostPath(id: number): string {
+  return `${ADMIN_POSTS_PATH}/${id}`;
+}
+
 /**
  * 로그인한 뒤에 가는 화면의 주소. 이미 로그인한 사람이 로그인 화면에 왔을 때도 여기로 보낸다.
- * 지금은 홈이다. 관리자 글 관리 화면이 생기면 그 화면으로 바꾼다.
+ * 지금 로그인하는 사람은 관리자뿐이라 글 관리 화면으로 보낸다.
  */
-export const AFTER_LOGIN_PATH = "/";
+export const AFTER_LOGIN_PATH = ADMIN_POSTS_PATH;
+
+/** 로그아웃한 뒤에 가는 화면의 주소. */
+export const AFTER_LOGOUT_PATH = "/";
 
 /** 한 태그로 거른 글 목록 화면의 주소. 태그 이름에 한글이나 띄어쓰기가 있을 수 있어 인코딩한다. */
 export function tagPath(tag: string): string {

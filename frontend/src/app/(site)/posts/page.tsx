@@ -81,7 +81,7 @@ async function FilteredPosts({
 }: Pick<PageProps<"/posts">, "searchParams">) {
   const tag = readTag((await searchParams).tag);
   const [posts, tags] = await Promise.all([getPosts({ tag }), getTags()]);
-  // 글을 불러오지 못하면 오류 화면(app/error.tsx)을 보여 준다. 태그만 실패하면 이 화면 안에 알린다.
+  // 글을 불러오지 못하면 오류 화면(app/(site)/error.tsx)을 보여 준다. 태그만 실패하면 이 화면 안에 알린다.
   if (!posts.ok) {
     throw new Error("글 목록을 불러오지 못했어요");
   }

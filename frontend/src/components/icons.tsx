@@ -37,3 +37,59 @@ export function SpinnerIcon() {
     </svg>
   );
 }
+
+/** 선택됨, 게시됨, 성공 표시. 체크다. 작게 그려도 보이도록 선이 조금 굵다. */
+export function CheckIcon() {
+  return (
+    <svg {...ICON_PROPS} strokeWidth={2.5} className="shrink-0">
+      <path d="M5 12l5 5 9-10" />
+    </svg>
+  );
+}
+
+/** 초안 표시. 연필이다. */
+export function PencilIcon() {
+  return (
+    <svg {...ICON_PROPS} className="shrink-0">
+      <path d="M4 20h4L19 9l-4-4L4 16v4z" />
+    </svg>
+  );
+}
+
+/** 새로 만들기 표시. 더하기다. */
+export function PlusIcon() {
+  return (
+    <svg {...ICON_PROPS} strokeWidth={2.5} className="shrink-0">
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+/** 닫기 표시. 엑스다. */
+export function CloseIcon() {
+  return (
+    <svg {...ICON_PROPS} className="shrink-0">
+      <path d="M6 6l12 12" />
+      <path d="M18 6L6 18" />
+    </svg>
+  );
+}
+
+/** 더 보기 표시. 세로로 놓인 점 세 개다. 누르는 자리(44px) 안에서 잘 보이도록 다른 아이콘보다 크다. */
+export function MoreIcon() {
+  return (
+    <svg
+      aria-hidden
+      width={20}
+      height={20}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className="shrink-0"
+    >
+      <circle cx="12" cy="5" r="1.75" />
+      <circle cx="12" cy="12" r="1.75" />
+      <circle cx="12" cy="19" r="1.75" />
+    </svg>
+  );
+}

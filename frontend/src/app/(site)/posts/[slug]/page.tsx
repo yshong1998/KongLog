@@ -59,7 +59,7 @@ async function PostArticle({
   params,
 }: Pick<PageProps<"/posts/[slug]">, "params">) {
   const { slug } = await params;
-  // 불러오지 못하면 loadPost가 던지고, 오류 화면(app/error.tsx)이 보인다. 없는 글이면 null이다.
+  // 불러오지 못하면 loadPost가 던지고, 오류 화면(app/(site)/error.tsx)이 보인다. 없는 글이면 null이다.
   const loaded = await loadPost(slug);
 
   if (loaded === null) {

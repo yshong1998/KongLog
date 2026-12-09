@@ -49,7 +49,7 @@ async function RecentPostsAndTags() {
     getPosts({ size: RECENT_POST_COUNT }),
     getTags(),
   ]);
-  // 글을 불러오지 못하면 오류 화면(app/error.tsx)을 보여 준다. 태그만 실패하면 이 화면 안에 알린다.
+  // 글을 불러오지 못하면 오류 화면(app/(site)/error.tsx)을 보여 준다. 태그만 실패하면 이 화면 안에 알린다.
   if (!posts.ok) {
     throw new Error("최근 글을 불러오지 못했어요");
   }
