@@ -45,6 +45,11 @@ tasks.named('test') {
     useJUnitPlatform()
     // 테스트는 전용 스키마를 쓴다. 설정은 src/test/resources/application-test.yaml에 있다.
     systemProperty 'spring.profiles.active', 'test'
+    // 터미널에 정해 둔 SESSION_COOKIE_SECURE가 테스트에 들어오지 않게 한다.
+    // 로컬에서 쓰려고 false로 정해 둔 터미널에서 테스트를 돌리면 "세션 쿠키에 Secure가 붙는다"는 테스트가 실패한다.
+    // 테스트에서 값을 true로 정해 버리지 않고 변수를 빼는 이유는, 변수가 없을 때의 기본값(application.yaml)이
+    // 켜짐인지를 테스트가 확인해야 해서다. 배포 환경은 이 변수를 넣지 않고 기본값을 쓴다.
+    environment.remove('SESSION_COOKIE_SECURE')
 }
 
 tasks.named('bootRun') {
