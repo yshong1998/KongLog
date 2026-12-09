@@ -564,8 +564,9 @@ docker compose -f infra/server/compose.yaml up -d
 3. [도메인 연결과 첫 배포](setup/03-domain-and-first-deploy.md): 도메인이 서버를 가리키게 하기, 환경 변수 파일, 처음 띄우기, 확인
 4. [자동 배포](setup/04-auto-deploy.md): 배포 전용 접속 키, GitHub의 Environment와 비밀 값
 5. [DB 백업](setup/05-db-backup.md): S3 버킷, 올리기 전용 권한, 타이머, 백업 확인, 복구 연습
+6. [관리자 계정](setup/06-admin-account.md): 비밀번호 해시 만들기, 서버의 DB에 접속하기, 계정 넣기, 확인
 
-잃은 서버의 내용을 되살릴 때는 3번의 중간에 백업을 넣습니다. 위 "새 서버에 되살리기"에 있습니다.
+잃은 서버의 내용을 되살릴 때는 3번의 중간에 백업을 넣습니다. 위 "새 서버에 되살리기"에 있습니다. 이때 6번은 하지 않습니다. 관리자 계정이 백업에 들어 있습니다.
 
 ## 비밀 값
 
@@ -577,5 +578,6 @@ docker compose -f infra/server/compose.yaml up -d
 | 배포 전용 접속 키 | GitHub 저장소의 Environment `production`의 secret `DEPLOY_SSH_KEY` |
 | 백업 버킷 이름, 올리기 전용 접속 키 | 서버의 `~/konglog/infra/server/backup.env` |
 | 백업 버킷 이름, 목록 보기 전용 접속 키 | GitHub 저장소의 secret `BACKUP_BUCKET`, `BACKUP_CHECK_ACCESS_KEY_ID`, `BACKUP_CHECK_SECRET_ACCESS_KEY` |
+| 관리자 비밀번호 | 어디에도 두지 않습니다. 서버의 DB에는 해시(복원할 수 없게 바꾼 값)만 들어 있습니다. 넣는 순서는 [관리자 계정](setup/06-admin-account.md)에 있습니다 |
 
 GitHub Actions의 기록도 누구나 볼 수 있습니다. 배포 스크립트는 비밀 값을 출력하지 않게 만들었습니다. 스크립트를 고칠 때도 `.env`의 내용이나 `docker compose config`의 결과를 출력하지 않습니다.
