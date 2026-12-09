@@ -2,8 +2,15 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { PostCard } from "@/components/post-card";
 import { getPosts, getTags } from "@/lib/api";
+import { pageMetadata } from "@/lib/metadata";
 import { tagPath } from "@/lib/routes";
 import { SITE_INTRO, SITE_TAGLINE } from "@/lib/site";
+
+// 제목은 넣지 않는다. 홈의 제목은 블로그 이름만이다.
+export const metadata = pageMetadata({
+  description: SITE_TAGLINE,
+  path: "/",
+});
 
 const RECENT_POST_COUNT = 5;
 

@@ -1,14 +1,22 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PostCardList } from "@/components/post-card-list";
 import { TagFilter } from "@/components/tag-filter";
 import { getPosts, getTags } from "@/lib/api";
+import { pageMetadata } from "@/lib/metadata";
 import { POSTS_PATH } from "@/lib/routes";
+import { POSTS_DESCRIPTION } from "@/lib/site";
 
-export const metadata: Metadata = {
+/*
+ * 태그로 거른 목록(/posts?tag=이름)도 대표 주소는 /posts 하나다.
+ * 태그 목록은 전체 목록의 일부이고, ?tag=spring과 ?tag=Spring처럼 표기만 다른 주소가
+ * 검색엔진에 따로 잡히지 않게 하려는 것이다. (2026-12-07 결정)
+ */
+export const metadata = pageMetadata({
   title: "글",
-};
+  description: POSTS_DESCRIPTION,
+  path: POSTS_PATH,
+});
 
 /** 글 목록. 태그로 글을 좁혀 찾는다. 고른 태그는 주소(/posts?tag=이름)에 남는다. */
 export default function PostsPage({ searchParams }: PageProps<"/posts">) {

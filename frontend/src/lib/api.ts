@@ -119,6 +119,29 @@ export async function getPosts({
   return isPostList(body) ? { ok: true, data: body } : { ok: false };
 }
 
+/**
+ * 게시 글을 처음부터 끝까지 모두 받는다. 사이트맵이 쓴다.
+ * 한 번에 받을 수 있는 만큼(20개)씩 이어 받는다. 중간에 한 번이라도 실패하면 전체를 실패로 본다.
+ * 일부만 받은 목록을 돌려주면 빠진 글이 없는 것처럼 보이기 때문이다.
+ */
+export async function getAllPosts(): Promise<ApiResult<PostSummary[]>> {
+  const posts: PostSummary[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await getPosts({ cursor });
+    if (!page.ok) {
+      return { ok: false };
+    }
+    posts.push(...page.data.posts);
+    // 글 없이 다음 묶음만 가리키는 응답이 오면 끝없이 돌지 않게 멈춘다.
+    cursor =
+      page.data.posts.length > 0
+        ? (page.data.nextCursor ?? undefined)
+        : undefined;
+  } while (cursor !== undefined);
+  return { ok: true, data: posts };
+}
+
 /** 글 한 편. 글 상세 화면에서 쓴다. */
 export type Post = PostSummary & {
   /** 마크다운 원문 */

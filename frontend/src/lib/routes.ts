@@ -1,5 +1,12 @@
 /** 화면 주소를 만드는 함수. 주소 모양을 한곳에서만 정하려고 둔다. */
 
+import { SITE_URL } from "@/lib/site";
+
+/** 사이트 주소까지 붙인 전체 주소. 사이트맵처럼 주소 전체를 적어야 하는 곳에 쓴다. */
+export function absoluteUrl(path: string): string {
+  return `${SITE_URL}${path}`;
+}
+
 /** 글 상세 화면의 주소. */
 export function postPath(slug: string): string {
   return `/posts/${encodeURIComponent(slug)}`;
