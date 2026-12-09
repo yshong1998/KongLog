@@ -53,12 +53,13 @@ Claude 세션을 역할별로 따로 실행해 협업한다. 어느 폴더에서
 
 - 기획 문서 (탭: 기능 명세, 화면 구성, 기술 스택, 개발 순서): https://claude.ai/artifact/FZxTJoqKFnrJ5gdvVEMxnW
 - 디자인 시스템: https://claude.ai/artifact/NDiXJdpEjhWF1VK8nhKu5b
-- 화면 시안 (홈, 글 목록, 글 상세): https://claude.ai/artifact/KDv2FujcmR88CWiXtEp3MA
+- 화면 시안: https://claude.ai/artifact/KDv2FujcmR88CWiXtEp3MA
 
 - 구현을 시작하기 전에 기획 문서에서 해당 부분을 읽는다. 기억이나 추측으로 채우지 않는다.
 - 기획이 바뀌면 기획 문서를 고친다. 기획 내용을 저장소의 파일에 따로 적지 않는다.
 - 기획 문서는 PM 세션만 고친다. 다른 세션은 고칠 것이 있으면 사용자에게 알린다.
 - 문서를 읽거나 고칠 수 없으면(로그인이 안 됐거나 Claude Docs 커넥터가 연결되지 않은 경우) 그 사실을 알리고 멈춘다.
+- 어떤 화면의 시안이 있는지는 화면 시안 문서를 열어 확인한다. 시안은 계속 추가되므로 이 파일에 목록을 적지 않는다.
 - 화면 시안은 참고용이다. 시안의 색 코드를 옮기지 말고 디자인 시스템의 이름을 쓴다.
 
 ## 구조
