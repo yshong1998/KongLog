@@ -256,6 +256,33 @@ class AuthApiTest {
     }
 
     @Test
+    void 비밀번호를_바꿔도_세션은_남고_README의_명령으로_지우면_전에_받은_쿠키로_들어올_수_없다() throws Exception {
+        Browser admin = new Browser();
+        admin.login(ADMIN_EMAIL, PASSWORD);
+        Browser member = new Browser();
+        member.login(MEMBER_EMAIL, PASSWORD);
+
+        jdbcTemplate.update(
+                "update member set password_hash = ? where lower(email) = lower(?)",
+                passwordEncoder.encode("new-password"),
+                ADMIN_EMAIL);
+        // 세션은 로그인하던 순간의 정보를 담고 있어서, 비밀번호만 바꿔서는 끝나지 않는다
+        assertThat(admin.get("/api/auth/me").statusCode()).isEqualTo(200);
+
+        // README의 명령. 이메일의 대소문자가 저장된 표기와 달라도 지워진다
+        jdbcTemplate.update(
+                "delete from spring_session where lower(principal_name) = lower(?)", ADMIN_EMAIL.toUpperCase());
+
+        assertThat(admin.get("/api/auth/me").statusCode()).isEqualTo(401);
+        // 다른 회원의 세션은 그대로다
+        assertThat(member.get("/api/auth/me").statusCode()).isEqualTo(200);
+        // 세션에 담겨 있던 값도 함께 지워진다. 남은 것은 다른 회원의 세션에 딸린 것뿐이다
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(distinct session_primary_id) from spring_session_attributes", Integer.class))
+                .isEqualTo(1);
+    }
+
+    @Test
     void 로그인하면_세션_번호가_바뀐다() throws Exception {
         Browser browser = new Browser();
         browser.fetchCsrfToken();
