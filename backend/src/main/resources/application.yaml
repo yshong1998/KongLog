@@ -36,8 +36,10 @@ server:
 
 konglog:
   cors:
-    # 브라우저에서 API를 부를 수 있는 주소. 쉼표로 여러 개를 넣는다.
-    # 기본값은 비어 있어서 어떤 주소도 허용하지 않는다. ./gradlew bootRun의 기본값은 build.gradle에 있다.
+    # 다른 주소의 화면이 브라우저에서 API를 부르도록 허락할 주소. 쉼표로 여러 개를 넣는다.
+    # 기본값은 비어 있다. 그때는 허락하는 응답 헤더를 붙이지 않을 뿐이고, 요청을 막지는 않는다.
+    # 값이 있으면 목록에 없는 다른 주소에서 온 요청은 403이다.
+    # ./gradlew bootRun의 기본값은 build.gradle에 있다.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
 
 management:
