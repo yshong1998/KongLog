@@ -106,7 +106,7 @@ public class AuthController {
     private Authentication authenticate(LoginRequest login) {
         try {
             return authenticationManager.authenticate(
-                    UsernamePasswordAuthenticationToken.unauthenticated(login.email().strip(), login.password()));
+                    UsernamePasswordAuthenticationToken.unauthenticated(login.email(), login.password()));
         } catch (AuthenticationException e) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않다", e);
         }

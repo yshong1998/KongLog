@@ -109,7 +109,14 @@ class AuthApiTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"admin@auth-test.example", "ADMIN@AUTH-TEST.EXAMPLE", "  Admin@auth-test.example  "})
+    @ValueSource(
+            strings = {
+                "admin@auth-test.example",
+                "ADMIN@AUTH-TEST.EXAMPLE",
+                "  Admin@auth-test.example  ",
+                "Admin@auth-test.example\n",
+                "\tAdmin@auth-test.example\r\n"
+            })
     void 이메일은_대소문자를_구분하지_않고_앞뒤_공백을_지운다(String email) throws Exception {
         Browser browser = new Browser();
 
@@ -164,6 +171,8 @@ class AuthApiTest {
                 "{\"email\":\" \",\"password\":\"correct-password\"}",
                 "{\"email\":\"admin@auth-test.example\",\"password\":\"\"}",
                 "{\"email\":\"admin\\u0000@auth-test.example\",\"password\":\"correct-password\"}",
+                "{\"email\":\"admin\\n@auth-test.example\",\"password\":\"correct-password\"}",
+                "{\"email\":\"admin@auth-test.example\\u0000\",\"password\":\"correct-password\"}",
                 "이건 JSON이 아니다"
             })
     void 이메일이나_비밀번호가_빠진_로그인_요청은_400이다(String body) throws Exception {
@@ -469,7 +478,12 @@ class AuthApiTest {
     }
 
     private static String loginBody(String email, String password) {
-        return "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}";
+        return "{\"email\":\"" + jsonEscaped(email) + "\",\"password\":\"" + password + "\"}";
+    }
+
+    /** 탭과 줄바꿈을 JSON 문자열 안에 쓸 수 있는 표기로 바꾼다. 그대로 넣으면 JSON이 아니게 된다. */
+    private static String jsonEscaped(String value) {
+        return value.replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r");
     }
 
     private static Map<String, Object> json(HttpResponse<String> response) {
