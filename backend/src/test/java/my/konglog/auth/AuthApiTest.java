@@ -365,8 +365,7 @@ class AuthApiTest {
         Browser browser = new Browser();
         browser.login(ADMIN_EMAIL, PASSWORD);
 
-        // 관리자 API는 아직 없다. 권한 검사를 통과해서 "그런 주소가 없다"까지 간 것을 확인한다.
-        assertThat(browser.get("/api/admin/posts").statusCode()).isEqualTo(404);
+        assertThat(browser.get("/api/admin/posts").statusCode()).isEqualTo(200);
     }
 
     @ParameterizedTest
@@ -479,8 +478,8 @@ class AuthApiTest {
         assertThat(responses).extracting(HttpResponse::statusCode).containsOnly(200);
         for (HttpResponse<String> response : responses) {
             browser.csrfToken = (String) json(response).get("token");
-            // CSRF 검사를 통과한다. 관리자 API가 아직 없어서 404다.
-            assertThat(browser.post("/api/admin/posts", "{}").statusCode()).isEqualTo(404);
+            // CSRF 검사를 통과한다. 검사에서 막히면 403이다. 제목이 없는 요청이라 글 API가 400으로 답한다.
+            assertThat(browser.post("/api/admin/posts", "{}").statusCode()).isEqualTo(400);
         }
     }
 
@@ -492,9 +491,9 @@ class AuthApiTest {
 
         assertThat(browser.post("/api/admin/posts", "{}").statusCode()).isEqualTo(403);
 
-        // 토큰이 있으면 CSRF 검사를 통과한다. 관리자 API가 아직 없어서 404다.
+        // 토큰이 있으면 CSRF 검사를 통과한다. 제목이 없는 요청이라 글 API가 400으로 답한다.
         browser.fetchCsrfToken();
-        assertThat(browser.post("/api/admin/posts", "{}").statusCode()).isEqualTo(404);
+        assertThat(browser.post("/api/admin/posts", "{}").statusCode()).isEqualTo(400);
     }
 
     // ---------- 오류 응답 ----------

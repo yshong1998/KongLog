@@ -1,10 +1,12 @@
 package my.konglog.post;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 /**
@@ -74,4 +76,46 @@ public interface PostRepository extends JpaRepository<Post, Long> {
               and p.status = my.konglog.post.PostStatus.PUBLISHED
             """)
     Optional<Post> findPublishedBySlug(String slug);
+
+    // ---------- 관리자용. 초안도 읽는다 ----------
+
+    /**
+     * 초안을 포함한 모든 글을 마지막 수정 시각 최신순으로 읽는다. 시각이 같으면 id가 큰 글이 먼저다.
+     *
+     * <p>목록에 필요한 칸만 읽는다. 본문은 읽지 않는다.
+     */
+    @Query("""
+            select new my.konglog.post.AdminPostRow(p.id, p.title, p.slug, p.status, p.updatedAt, p.publishedAt)
+            from Post p
+            order by p.updatedAt desc, p.id desc
+            """)
+    List<AdminPostRow> findAllForAdmin();
+
+    /** {@link #findAllForAdmin()}과 같고, 이 상태인 글만 읽는다. */
+    @Query("""
+            select new my.konglog.post.AdminPostRow(p.id, p.title, p.slug, p.status, p.updatedAt, p.publishedAt)
+            from Post p
+            where p.status = :status
+            order by p.updatedAt desc, p.id desc
+            """)
+    List<AdminPostRow> findAllForAdminByStatus(PostStatus status);
+
+    /** id로 글 하나를 태그와 함께 읽는다. 초안도 읽는다. */
+    @Query("select p from Post p left join fetch p.tags where p.id = :id")
+    Optional<Post> findWithTagsById(Long id);
+
+    /**
+     * 고치려는 글을 읽는다. 이 트랜잭션이 끝날 때까지 다른 요청은 같은 글을 고치지 못하고 기다린다.
+     *
+     * <p>같은 글을 고치는 요청이 동시에 둘 오면(저장 버튼을 빠르게 두 번 누른 경우) 하나씩 차례로 처리된다.
+     * 그래서 뒤에 온 요청은 앞 요청이 바꾼 뒤의 버전을 보고 판단한다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Post p where p.id = :id")
+    Optional<Post> findForUpdateById(Long id);
+
+    boolean existsBySlug(String slug);
+
+    /** 이 글 말고 다른 글이 같은 슬러그를 쓰고 있는지. */
+    boolean existsBySlugAndIdNot(String slug, Long id);
 }
