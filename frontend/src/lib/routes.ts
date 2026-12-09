@@ -15,6 +15,12 @@ export function postPath(slug: string): string {
 /** 글 목록 화면의 주소. */
 export const POSTS_PATH = "/posts";
 
+/**
+ * 로그인한 뒤에 가는 화면의 주소. 이미 로그인한 사람이 로그인 화면에 왔을 때도 여기로 보낸다.
+ * 지금은 홈이다. 관리자 글 관리 화면이 생기면 그 화면으로 바꾼다.
+ */
+export const AFTER_LOGIN_PATH = "/";
+
 /** 한 태그로 거른 글 목록 화면의 주소. 태그 이름에 한글이나 띄어쓰기가 있을 수 있어 인코딩한다. */
 export function tagPath(tag: string): string {
   return `${POSTS_PATH}?tag=${encodeURIComponent(tag)}`;
