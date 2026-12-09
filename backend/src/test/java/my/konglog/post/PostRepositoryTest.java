@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.Set;
 import my.konglog.tag.Tag;
 import my.konglog.tag.TagRepository;
 import org.junit.jupiter.api.Test;
@@ -78,18 +79,58 @@ class PostRepositoryTest {
     }
 
     @Test
-    void 글을_고치면_마지막_수정_시각이_바뀐다() {
+    void 글을_바꾸면_그때_넘긴_시각이_마지막_수정_시각이_되고_버전이_달라진다() {
         Post post = postRepository.save(Post.draft("제목", "updated-post", "요약", "본문"));
         flushAndClear();
         Post found = postRepository.findById(post.getId()).orElseThrow();
-        Instant before = found.getUpdatedAt();
+        long versionBefore = found.getVersion();
+        Instant now = found.getUpdatedAt().plusSeconds(60);
 
-        found.publish(Instant.parse("2026-11-21T09:00:00Z"));
+        found.publish(now);
         flushAndClear();
 
         Post updated = postRepository.findById(post.getId()).orElseThrow();
-        assertThat(updated.getUpdatedAt()).isAfter(before);
+        assertThat(updated.getUpdatedAt()).isEqualTo(now);
         assertThat(updated.getCreatedAt()).isEqualTo(found.getCreatedAt());
+        assertThat(updated.getVersion()).isNotEqualTo(versionBefore);
+    }
+
+    @Test
+    void 태그만_바꿔도_버전이_달라진다() {
+        Tag spring = tagRepository.save(new Tag("Spring"));
+        Post post = postRepository.save(Post.draft("제목", "tag-only", "요약", "본문"));
+        flushAndClear();
+        Post found = postRepository.findById(post.getId()).orElseThrow();
+        long versionBefore = found.getVersion();
+
+        found.update("제목", "tag-only", "요약", "본문", Set.of(spring), found.getUpdatedAt().plusSeconds(60));
+        flushAndClear();
+
+        Post updated = postRepository.findById(post.getId()).orElseThrow();
+        assertThat(updated.getVersion()).isNotEqualTo(versionBefore);
+        assertThat(updated.getTags()).extracting(Tag::getName).containsExactly("Spring");
+    }
+
+    @Test
+    void 슬러그가_없는_초안을_여러_개_저장할_수_있다() {
+        postRepository.saveAndFlush(Post.draft("첫 초안", null, "", ""));
+        Post second = postRepository.saveAndFlush(Post.draft("둘째 초안", null, "", ""));
+        flushAndClear();
+
+        assertThat(postRepository.findById(second.getId()).orElseThrow().getSlug()).isNull();
+    }
+
+    @Test
+    void 슬러그가_없는_글은_게시_상태로_저장할_수_없다() {
+        Post post = postRepository.saveAndFlush(Post.draft("초안", null, "요약", "본문"));
+
+        // 엔티티의 검사를 건너뛰고 DB에 직접 넣어도 DB의 규칙(ck_post_published_slug)이 막는다.
+        assertThatThrownBy(() -> entityManager
+                        .createNativeQuery(
+                                "update post set status = 'PUBLISHED', published_at = now() where id = :id")
+                        .setParameter("id", post.getId())
+                        .executeUpdate())
+                .hasMessageContaining("ck_post_published_slug");
     }
 
     @Test
