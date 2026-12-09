@@ -1,6 +1,7 @@
 package my.konglog.tag;
 
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
@@ -19,4 +20,12 @@ public interface TagRepository extends JpaRepository<Tag, Long> {
             group by t.name
             """)
     List<TagResponse> findWithPublishedPostCount();
+
+    /**
+     * 이름이 같은 태그를 찾는다. 대소문자는 구분하지 않는다.
+     *
+     * <p>소문자로 바꾸는 일은 DB의 lower()가 한다. 태그가 겹치는지 지키는 색인(uq_tag_name_lower)과 같은 기준이다.
+     */
+    @Query("select t from Tag t where lower(t.name) = lower(:name)")
+    Optional<Tag> findByNameIgnoringCase(String name);
 }
