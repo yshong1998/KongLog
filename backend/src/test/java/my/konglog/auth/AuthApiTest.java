@@ -1,6 +1,8 @@
 package my.konglog.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -12,9 +14,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
+import my.konglog.member.MemberRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,8 +26,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.json.JsonParserFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * 로그인, 로그아웃, 내 정보, 권한 규칙, CSRF 검사를 확인한다.
@@ -35,6 +43,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * 테스트가 끝날 때 직접 지운다. 회원은 이메일이 {@code @auth-test.example}로 끝나는 것만 만들고 지운다.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@ExtendWith(OutputCaptureExtension.class)
 class AuthApiTest {
 
     /** 대문자를 섞어 둔다. 저장된 표기와 다른 대소문자로 로그인되는지 확인하는 데 쓴다. */
@@ -59,6 +68,10 @@ class AuthApiTest {
 
     @Autowired
     PasswordEncoder passwordEncoder;
+
+    /** 진짜 조회를 그대로 쓴다. 조회가 실패하는 상황을 만들 때만 테스트가 끼어든다. */
+    @MockitoSpyBean
+    MemberRepository memberRepository;
 
     @BeforeEach
     void setUp() {
@@ -180,6 +193,22 @@ class AuthApiTest {
         browser.fetchCsrfToken();
 
         assertThat(browser.post("/api/auth/login", body).statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void 회원을_찾다가_서버_쪽_오류가_나면_로그인_실패가_아니라_500이고_기록에_남는다(CapturedOutput output) throws Exception {
+        doThrow(new DataAccessResourceFailureException("테스트가 일부러 낸 조회 오류"))
+                .when(memberRepository)
+                .findByEmail(anyString());
+        Browser browser = new Browser();
+
+        HttpResponse<String> response = browser.login(ADMIN_EMAIL, PASSWORD);
+
+        // 맞는 비밀번호를 넣었는데 "이메일 또는 비밀번호가 올바르지 않다"로 보이면 원인을 찾을 수 없다
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(json(response)).containsOnlyKeys("timestamp", "status", "error", "path");
+        assertThat(output).contains("테스트가 일부러 낸 조회 오류");
+        assertThat(browser.get("/api/auth/me").statusCode()).isEqualTo(401);
     }
 
     @Test
