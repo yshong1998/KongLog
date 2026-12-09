@@ -480,9 +480,7 @@ journalctl -u konglog-backup.service -n 30 --no-pager
 cd ~/konglog
 ~/konglog/infra/server/backup.sh
 docker compose -f infra/server/compose.yaml stop backend
-docker compose -f infra/server/compose.yaml exec -T db \
-  sh -c 'pg_restore --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction --exit-on-error' \
-  < ~/backup.dump
+docker compose -f infra/server/compose.yaml exec -T db sh -c 'pg_restore --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction --exit-on-error' < ~/backup.dump
 docker compose -f infra/server/compose.yaml start backend
 ```
 
@@ -490,8 +488,10 @@ docker compose -f infra/server/compose.yaml start backend
 | --- | --- |
 | 2 | 지금 상태를 먼저 백업해 둡니다. 되돌린 것이 잘못이었을 때 돌아올 곳입니다 |
 | 3 | 백엔드를 멈춥니다. 되돌리는 중에 DB를 쓰지 않게 합니다 |
-| 4~6 | 백업 파일로 DB를 되살립니다. 아무것도 나오지 않으면 된 것입니다 |
-| 7 | 백엔드를 다시 켭니다 |
+| 4 | 백업 파일로 DB를 되살립니다. 길어도 한 줄입니다. 아무것도 나오지 않고 바로 끝나면 된 것입니다 |
+| 5 | 백엔드를 다시 켭니다 |
+
+넷째 줄이 아무 응답 없이 멈춰 있으면 백업 파일이 전달되지 않은 것입니다. `Ctrl+C`로 끊고 명령에 `\<`가 들어가지 않았는지 봅니다. 줄 수를 세는 명령에서 실제로 겪었습니다(2026-12-09, [DB 백업](setup/05-db-backup.md)의 "걸리는 곳"). 그래서 `<`로 파일을 넣는 명령은 여러 줄로 나누지 않고 한 줄로 적었습니다.
 
 | 옵션 | 뜻 |
 | --- | --- |
@@ -503,9 +503,7 @@ docker compose -f infra/server/compose.yaml start backend
 확인합니다. 줄 수가 기대한 것과 같은지, 밖에서 열리는지 봅니다.
 
 ```bash
-docker compose -f infra/server/compose.yaml exec -T db \
-  sh -c 'psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-align --tuples-only' \
-  < infra/server/table-counts.sql
+docker compose -f infra/server/compose.yaml exec -T db sh -c 'psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-align --tuples-only' < infra/server/table-counts.sql
 curl -s https://konglog.my/api/ping
 ```
 
@@ -519,17 +517,15 @@ curl -s https://konglog.my/api/ping
 ```bash
 cd ~/konglog
 docker compose -f infra/server/compose.yaml up -d --wait db
-docker compose -f infra/server/compose.yaml exec -T db \
-  sh -c 'pg_restore --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-owner --exit-on-error' \
-  < ~/backup.dump
+docker compose -f infra/server/compose.yaml exec -T db sh -c 'pg_restore --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-owner --exit-on-error' < ~/backup.dump
 docker compose -f infra/server/compose.yaml up -d
 ```
 
 | 줄 | 하는 일 |
 | --- | --- |
 | 2 | DB만 먼저 띄우고, 접속을 받을 때까지 기다립니다. 이때 DB는 비어 있습니다 |
-| 3~5 | 빈 DB에 백업을 되살립니다. 테이블과 Flyway의 기록까지 들어갑니다 |
-| 6 | 나머지를 띄웁니다. 백엔드의 Flyway는 테이블이 이미 있는 것을 보고 아무것도 바꾸지 않습니다 |
+| 3 | 빈 DB에 백업을 되살립니다. 길어도 한 줄입니다. 테이블과 Flyway의 기록까지 들어갑니다 |
+| 4 | 나머지를 띄웁니다. 백엔드의 Flyway는 테이블이 이미 있는 것을 보고 아무것도 바꾸지 않습니다 |
 
 그다음 [도메인 연결과 첫 배포](setup/03-domain-and-first-deploy.md)의 "밖에서 확인"부터 이어서 합니다.
 
@@ -538,7 +534,7 @@ docker compose -f infra/server/compose.yaml up -d
 
 ### 확인한 것과 확인하지 못한 것
 
-2026-12-07 기준입니다.
+2026-12-09 기준입니다. 시험 환경에서 한 것은 2026-12-07, AWS와 서버에서 한 것은 2026-12-08과 2026-12-09의 결과입니다. AWS와 서버에서 한 일은 한 사람이 하고 출력을 알려 준 것입니다.
 
 | 무엇을 | 어디서 | 결과 |
 | --- | --- | --- |
@@ -550,10 +546,17 @@ docker compose -f infra/server/compose.yaml up -d
 | 새 서버에 되살리기: 빈 DB에 되살린 뒤 백엔드 띄우기. DB 계정 이름이 다를 때도 | 같은 시험 환경 | 줄 수가 원래와 같고, Flyway가 `No migration necessary`로 지나갑니다 |
 | 타이머 파일: 등록, 다음에 도는 때, 손으로 시작, 실패했을 때 실패로 남는지 | Ubuntu 24.04 컨테이너(systemd 255). 스크립트 자리에는 가짜를 둠 | 됩니다 |
 | `Backup check`의 판정: 새 백업이 있을 때, 오래됐을 때, 작을 때, 하나도 없을 때, 버킷이 없을 때 | 같은 시험 환경에서 워크플로의 명령만 떼어 돌림 | 있을 때만 통과합니다 |
-| 진짜 S3에 올리기, 올리기 전용 키가 다른 일을 거절하는지, 30일 뒤에 지워지는지 | AWS | 확인하지 못했습니다 |
-| 서버에서 타이머가 제때 도는지, 걸리는 시간과 파일 크기 | 서버 | 확인하지 못했습니다 |
-| `Backup check` 워크플로 전체와 실패 메일 | GitHub Actions | 확인하지 못했습니다. `main`에 합쳐져야 돕니다 |
-| 진짜 백업 파일로 하는 복구 연습 | 내 컴퓨터 | 하지 못했습니다. 백업이 이틀 치 쌓인 뒤에 하고 [DB 백업](setup/05-db-backup.md)의 "한 기록"에 적습니다 |
+| 진짜 S3에 올리기 | AWS | 됩니다. 2026-12-09 오전에 `daily/`에 파일 다섯 개가 있었습니다 |
+| 올리기 전용 키가 다른 일을 거절하는지 | AWS | 목록 보기는 `AccessDenied`로 거절됐습니다(2026-12-08). 받기와 지우기는 해 보지 않았습니다 |
+| 30일 뒤에 지워지는지 | AWS | 확인하지 못했습니다. 2027-01-07 뒤에 볼 수 있습니다 |
+| 서버에서 타이머가 제때 도는지, 걸리는 시간과 파일 크기 | 서버 | 2026-12-08 19:00:05 UTC에 처음 돌았습니다. 2초 걸리고 파일은 8,820바이트였습니다(글 0개). 스스로 돈 것은 이 한 번입니다 |
+| `Backup check`를 손으로 돌리기 | GitHub Actions | 통과했습니다(2026-12-08) |
+| `Backup check`가 정해진 때에 스스로 도는지 | GitHub Actions | 돕니다. 다만 처음에는 예정(2026-12-08 21:17 UTC)보다 8시간 24분 늦은 2026-12-09 05:41 UTC에 돌았고 통과했습니다. 늦은 이유는 확인하지 못했습니다. 제때 도는지는 다음 예정부터 봅니다 |
+| `Backup check`가 실패했을 때 메일이 오는지 | GitHub Actions | 옵니다(2026-12-09). 버킷 이름을 없는 이름으로 바꿔 손으로 돌렸고, 실패한 뒤 메일이 왔습니다. 정해진 때에 돈 실행의 실패 메일은 받아 보지 못했습니다 |
+| 진짜 백업 파일로 하는 복구 연습 | 내 컴퓨터 | 했습니다(2026-12-09). 테이블 4개의 줄 수가 서버와 같았습니다. 서버에 글이 0개일 때여서 글의 내용이 돌아오는지는 보지 못했습니다. 걸린 시간은 재지 못했고 5분 안이었습니다 |
+| 실제 요금 | AWS 결제 화면 | 2026-12-09에 0달러였습니다 |
+
+자세한 기록은 [DB 백업](setup/05-db-backup.md)의 "한 기록"에 있습니다.
 
 ## 서버를 처음부터 다시 만들 때
 
