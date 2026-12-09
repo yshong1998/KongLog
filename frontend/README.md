@@ -81,7 +81,7 @@ npm run start
 | `/sitemap.xml` | 검색엔진에 주는 주소 목록. 홈, 글 목록, 소개, 게시된 글 전부 | `src/app/sitemap.ts` |
 | `/robots.txt` | 검색엔진이 들어오면 안 되는 주소(관리자, 로그인, 계정)와 사이트맵 위치 | `src/app/robots.ts` |
 | `/opengraph-image` | 글이 아닌 화면의 공유용 이미지 | `src/app/opengraph-image.tsx` |
-| `/posts/{슬러그}/opengraph-image` | 글 제목을 넣은 공유용 이미지 | `src/app/posts/[slug]/opengraph-image.tsx` |
+| `/posts/{슬러그}/opengraph-image` | 글 제목을 넣은 공유용 이미지 | `src/app/(site)/posts/[slug]/opengraph-image.tsx` |
 
 - 화면의 제목, 설명, canonical 주소, 공유용 정보는 `src/lib/metadata.ts`의 `pageMetadata()`로 넣습니다. 새 화면을 만들면 이 함수를 씁니다.
 - 공유용 이미지는 `src/lib/og-image.tsx`가 그립니다. 색과 글자 크기는 `src/app/globals.css`에서 읽고, 글꼴은 `@fontsource` 패키지의 파일을 씁니다.

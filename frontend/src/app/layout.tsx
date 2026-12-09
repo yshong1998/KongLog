@@ -5,8 +5,6 @@ import "@fontsource/ibm-plex-sans-kr/600.css";
 import "@fontsource/ibm-plex-sans-kr/700.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "./globals.css";
-import { SiteFooter } from "@/components/site-footer";
-import { SiteHeader } from "@/components/site-header";
 import { SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/site";
 
 /*
@@ -23,16 +21,17 @@ export const metadata: Metadata = {
   description: SITE_TAGLINE,
 };
 
+/**
+ * 모든 화면의 바깥 틀. 글꼴, 바탕색, 글자색만 정한다.
+ * 헤더와 푸터는 화면 종류마다 달라서 여기에 두지 않는다.
+ * 공개 화면은 app/(site)/layout.tsx가, 관리자 화면은 app/admin/layout.tsx가 두른다.
+ */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" className="h-full antialiased">
       {/* wrap-break-word: 좁은 화면에서 긴 영어 단어나 주소가 페이지 밖으로 넘치지 않게 그 안에서 줄을 바꾼다. */}
       <body className="flex min-h-full flex-col bg-bg font-sans text-body text-ink wrap-break-word">
-        <SiteHeader />
-        <main className="mx-auto w-full max-w-wide flex-1 px-4">
-          {children}
-        </main>
-        <SiteFooter />
+        {children}
       </body>
     </html>
   );
