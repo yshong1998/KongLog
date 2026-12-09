@@ -75,3 +75,21 @@ export function CloseIcon() {
     </svg>
   );
 }
+
+/** 더 보기 표시. 세로로 놓인 점 세 개다. 누르는 자리(44px) 안에서 잘 보이도록 다른 아이콘보다 크다. */
+export function MoreIcon() {
+  return (
+    <svg
+      aria-hidden
+      width={20}
+      height={20}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className="shrink-0"
+    >
+      <circle cx="12" cy="5" r="1.75" />
+      <circle cx="12" cy="12" r="1.75" />
+      <circle cx="12" cy="19" r="1.75" />
+    </svg>
+  );
+}

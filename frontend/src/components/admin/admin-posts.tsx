@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
+import { PostActionsMenu } from "@/components/admin/post-actions-menu";
 import {
   PostsEmpty,
   PostsPageTitle,
@@ -349,31 +350,45 @@ export function AdminPosts({ posts }: { posts: AdminPostSummary[] }) {
 
           {/*
            * 좁은 화면: 표 대신 제목, 상태, 수정 시각만 보이는 카드 목록.
-           * 동작(게시, 게시 취소, 삭제)을 모으는 "동작 더 보기" 메뉴는 시안이 정해진 뒤에 넣는다
-           * (cowork/issue_95/front_req_001.md). 그때까지는 제목을 눌러 에디터로 가는 것만 된다.
+           * 동작(수정, 게시 또는 게시 취소, 삭제)은 글마다 있는 "동작 더 보기" 메뉴에 모은다.
            */}
           <ul className="flex flex-col gap-2 md:hidden">
             {shown.map((post) => (
               <li
                 key={post.id}
-                className="flex flex-col gap-2 rounded-md border border-line bg-surface p-4"
+                className="flex items-start gap-2 rounded-md border border-line bg-surface py-4 pr-2 pl-4"
               >
-                <Link
-                  href={editPostPath(post.id)}
-                  prefetch={false}
-                  className="flex min-h-11 items-center font-semibold hover:underline"
-                >
-                  {post.title}
-                </Link>
-                <div className="flex flex-wrap items-center gap-2 text-small text-ink-muted">
-                  <StatusBadge status={post.status} />
-                  <span>
-                    수정{" "}
-                    <time dateTime={post.updatedAt}>
-                      {formatDateTime(post.updatedAt)}
-                    </time>
-                  </span>
+                <div className="flex min-w-0 grow flex-col gap-2">
+                  <Link
+                    href={editPostPath(post.id)}
+                    prefetch={false}
+                    className="flex min-h-11 items-center font-semibold hover:underline"
+                  >
+                    {post.title}
+                  </Link>
+                  <div className="flex flex-wrap items-center gap-2 text-small text-ink-muted">
+                    <StatusBadge status={post.status} />
+                    <span>
+                      수정{" "}
+                      <time dateTime={post.updatedAt}>
+                        {formatDateTime(post.updatedAt)}
+                      </time>
+                    </span>
+                  </div>
                 </div>
+                <PostActionsMenu
+                  title={post.title}
+                  editHref={editPostPath(post.id)}
+                  published={post.status === "PUBLISHED"}
+                  locked={locked}
+                  onTogglePublish={() =>
+                    request(
+                      post.status === "PUBLISHED" ? "unpublish" : "publish",
+                      post,
+                    )
+                  }
+                  onDelete={() => request("delete", post)}
+                />
               </li>
             ))}
           </ul>
