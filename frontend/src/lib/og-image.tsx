@@ -16,63 +16,92 @@ import { SITE_NAME } from "@/lib/site";
 /** 이미지(1200×630)는 화면보다 커서 디자인 시스템의 크기를 두 배로 쓴다. */
 const SCALE = 2;
 
+/** 이미지를 그릴 때 쓰는 재료: globals.css에서 읽은 값과 글꼴 파일. */
+type OgAssets = {
+  color: { bg: string; ink: string; bean: string; beanDeep: string };
+  wordmark: { fontSize: number; lineHeight: string };
+  title: { fontSize: number; lineHeight: string; fontWeight: number };
+  fonts: { juaLatin: Buffer; plexLatin: Buffer; plexKorean: Buffer };
+};
+
 /*
- * 파일은 요청과 상관없이 같아서 한 번만 읽는다.
+ * 파일을 읽어 재료를 만든다.
  * 경로는 풀어서 적는다. Next.js가 배포용 파일을 모을 때 이 경로를 보고 파일을 함께 담는다.
  */
-const [css, juaLatin, plexLatin, plexKorean] = await Promise.all([
-  readFile(path.join(process.cwd(), "src/app/globals.css"), "utf8"),
-  readFile(
-    path.join(
-      process.cwd(),
-      "node_modules/@fontsource/jua/files/jua-latin-400-normal.woff",
+async function readOgAssets(): Promise<OgAssets> {
+  const [css, juaLatin, plexLatin, plexKorean] = await Promise.all([
+    readFile(path.join(process.cwd(), "src/app/globals.css"), "utf8"),
+    readFile(
+      path.join(
+        process.cwd(),
+        "node_modules/@fontsource/jua/files/jua-latin-400-normal.woff",
+      ),
     ),
-  ),
-  readFile(
-    path.join(
-      process.cwd(),
-      "node_modules/@fontsource/ibm-plex-sans-kr/files/ibm-plex-sans-kr-latin-700-normal.woff",
+    readFile(
+      path.join(
+        process.cwd(),
+        "node_modules/@fontsource/ibm-plex-sans-kr/files/ibm-plex-sans-kr-latin-700-normal.woff",
+      ),
     ),
-  ),
-  readFile(
-    path.join(
-      process.cwd(),
-      "node_modules/@fontsource/ibm-plex-sans-kr/files/ibm-plex-sans-kr-korean-700-normal.woff",
+    readFile(
+      path.join(
+        process.cwd(),
+        "node_modules/@fontsource/ibm-plex-sans-kr/files/ibm-plex-sans-kr-korean-700-normal.woff",
+      ),
     ),
-  ),
-]);
+  ]);
 
-/** globals.css에서 변수의 값을 읽는다. 같은 이름이 여러 번 나오면 첫 번째(밝은 모드)를 쓴다. */
-function cssValue(name: string): string {
-  const match = new RegExp(`(?<![\\w-])--${name}:\\s*([^;]+);`).exec(css);
-  if (match === null) {
-    throw new Error(`globals.css에 --${name}이 없어요`);
+  /** globals.css에서 변수의 값을 읽는다. 같은 이름이 여러 번 나오면 첫 번째(밝은 모드)를 쓴다. */
+  function cssValue(name: string): string {
+    const match = new RegExp(`(?<![\\w-])--${name}:\\s*([^;]+);`).exec(css);
+    if (match === null) {
+      throw new Error(`globals.css에 --${name}이 없어요`);
+    }
+    return match[1].trim();
   }
-  return match[1].trim();
+
+  /** px로 적힌 값을 숫자로 읽어 이미지 크기에 맞게 키운다. */
+  function scaledPx(name: string): number {
+    return Number.parseFloat(cssValue(name)) * SCALE;
+  }
+
+  return {
+    color: {
+      bg: cssValue("bg"),
+      ink: cssValue("ink"),
+      bean: cssValue("bean"),
+      beanDeep: cssValue("bean-deep"),
+    },
+    wordmark: {
+      fontSize: scaledPx("text-wordmark"),
+      lineHeight: `${scaledPx("text-wordmark--line-height")}px`,
+    },
+    title: {
+      fontSize: scaledPx("text-h1"),
+      lineHeight: `${scaledPx("text-h1--line-height")}px`,
+      fontWeight: Number(cssValue("text-h1--font-weight")),
+    },
+    fonts: { juaLatin, plexLatin, plexKorean },
+  };
 }
 
-/** px로 적힌 값을 숫자로 읽어 이미지 크기에 맞게 키운다. */
-function scaledPx(name: string): number {
-  return Number.parseFloat(cssValue(name)) * SCALE;
+/*
+ * 파일은 요청과 상관없이 같아서 처음 그릴 때 한 번만 읽고 다음부터는 같은 것을 쓴다.
+ *
+ * 이 파일을 불러오는 순간에 읽으면 안 된다. 화면들도 메타 태그를 만들면서 이 파일을 함께 불러와서,
+ * 읽기에 실패하면 공유용 이미지뿐 아니라 화면 전체가 500으로 응답한다.
+ * 그릴 때 읽으면 실패해도 공유용 이미지 주소만 오류가 된다.
+ * 실패한 결과는 남기지 않아서 다음 요청에 다시 읽는다.
+ */
+let ogAssets: Promise<OgAssets> | undefined;
+
+function loadOgAssets(): Promise<OgAssets> {
+  ogAssets ??= readOgAssets().catch((error: unknown) => {
+    ogAssets = undefined;
+    throw error;
+  });
+  return ogAssets;
 }
-
-const color = {
-  bg: cssValue("bg"),
-  ink: cssValue("ink"),
-  bean: cssValue("bean"),
-  beanDeep: cssValue("bean-deep"),
-};
-
-const wordmark = {
-  fontSize: scaledPx("text-wordmark"),
-  lineHeight: `${scaledPx("text-wordmark--line-height")}px`,
-};
-
-const title = {
-  fontSize: scaledPx("text-h1"),
-  lineHeight: `${scaledPx("text-h1--line-height")}px`,
-  fontWeight: Number(cssValue("text-h1--font-weight")),
-};
 
 /** 간격 눈금 한 칸(4px)을 이미지 크기에 맞게 키운 값. space(10)은 화면의 p-10에 해당한다. */
 function space(step: 1 | 2 | 4 | 6 | 10 | 16): number {
@@ -94,7 +123,8 @@ const TITLE_MAX_LINES = 3;
  * 블로그 이름과 큰 글자 한 덩이로 된 공유용 이미지를 만든다.
  * 글 상세는 글 제목을, 그 밖의 화면은 블로그 소개 문구를 넣는다.
  */
-export function renderOgImage(text: string): ImageResponse {
+export async function renderOgImage(text: string): Promise<ImageResponse> {
+  const { color, wordmark, title, fonts } = await loadOgAssets();
   return new ImageResponse(
     (
       <div
@@ -142,9 +172,9 @@ export function renderOgImage(text: string): ImageResponse {
     {
       ...OG_IMAGE_SIZE,
       fonts: [
-        { name: "Jua", data: juaLatin, weight: 400, style: "normal" },
-        { name: PLEX_LATIN, data: plexLatin, weight: 700, style: "normal" },
-        { name: PLEX_KOREAN, data: plexKorean, weight: 700, style: "normal" },
+        { name: "Jua", data: fonts.juaLatin, weight: 400, style: "normal" },
+        { name: PLEX_LATIN, data: fonts.plexLatin, weight: 700, style: "normal" },
+        { name: PLEX_KOREAN, data: fonts.plexKorean, weight: 700, style: "normal" },
       ],
     },
   );
