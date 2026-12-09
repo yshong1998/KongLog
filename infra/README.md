@@ -447,9 +447,7 @@ journalctl -u konglog-backup.service -n 30 --no-pager
 cd ~/konglog
 ~/konglog/infra/server/backup.sh
 docker compose -f infra/server/compose.yaml stop backend
-docker compose -f infra/server/compose.yaml exec -T db \
-  sh -c 'pg_restore --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction --exit-on-error' \
-  < ~/backup.dump
+docker compose -f infra/server/compose.yaml exec -T db sh -c 'pg_restore --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --clean --if-exists --no-owner --single-transaction --exit-on-error' < ~/backup.dump
 docker compose -f infra/server/compose.yaml start backend
 ```
 
@@ -457,8 +455,10 @@ docker compose -f infra/server/compose.yaml start backend
 | --- | --- |
 | 2 | 지금 상태를 먼저 백업해 둡니다. 되돌린 것이 잘못이었을 때 돌아올 곳입니다 |
 | 3 | 백엔드를 멈춥니다. 되돌리는 중에 DB를 쓰지 않게 합니다 |
-| 4~6 | 백업 파일로 DB를 되살립니다. 아무것도 나오지 않으면 된 것입니다 |
-| 7 | 백엔드를 다시 켭니다 |
+| 4 | 백업 파일로 DB를 되살립니다. 길어도 한 줄입니다. 아무것도 나오지 않고 바로 끝나면 된 것입니다 |
+| 5 | 백엔드를 다시 켭니다 |
+
+넷째 줄이 아무 응답 없이 멈춰 있으면 백업 파일이 전달되지 않은 것입니다. `Ctrl+C`로 끊고 명령에 `\<`가 들어가지 않았는지 봅니다. 줄 수를 세는 명령에서 실제로 겪었습니다(2026-12-09, [DB 백업](setup/05-db-backup.md)의 "걸리는 곳"). 그래서 `<`로 파일을 넣는 명령은 여러 줄로 나누지 않고 한 줄로 적었습니다.
 
 | 옵션 | 뜻 |
 | --- | --- |
@@ -470,9 +470,7 @@ docker compose -f infra/server/compose.yaml start backend
 확인합니다. 줄 수가 기대한 것과 같은지, 밖에서 열리는지 봅니다.
 
 ```bash
-docker compose -f infra/server/compose.yaml exec -T db \
-  sh -c 'psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-align --tuples-only' \
-  < infra/server/table-counts.sql
+docker compose -f infra/server/compose.yaml exec -T db sh -c 'psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-align --tuples-only' < infra/server/table-counts.sql
 curl -s https://konglog.my/api/ping
 ```
 
@@ -486,17 +484,15 @@ curl -s https://konglog.my/api/ping
 ```bash
 cd ~/konglog
 docker compose -f infra/server/compose.yaml up -d --wait db
-docker compose -f infra/server/compose.yaml exec -T db \
-  sh -c 'pg_restore --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-owner --exit-on-error' \
-  < ~/backup.dump
+docker compose -f infra/server/compose.yaml exec -T db sh -c 'pg_restore --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-owner --exit-on-error' < ~/backup.dump
 docker compose -f infra/server/compose.yaml up -d
 ```
 
 | 줄 | 하는 일 |
 | --- | --- |
 | 2 | DB만 먼저 띄우고, 접속을 받을 때까지 기다립니다. 이때 DB는 비어 있습니다 |
-| 3~5 | 빈 DB에 백업을 되살립니다. 테이블과 Flyway의 기록까지 들어갑니다 |
-| 6 | 나머지를 띄웁니다. 백엔드의 Flyway는 테이블이 이미 있는 것을 보고 아무것도 바꾸지 않습니다 |
+| 3 | 빈 DB에 백업을 되살립니다. 길어도 한 줄입니다. 테이블과 Flyway의 기록까지 들어갑니다 |
+| 4 | 나머지를 띄웁니다. 백엔드의 Flyway는 테이블이 이미 있는 것을 보고 아무것도 바꾸지 않습니다 |
 
 그다음 [도메인 연결과 첫 배포](setup/03-domain-and-first-deploy.md)의 "밖에서 확인"부터 이어서 합니다.
 

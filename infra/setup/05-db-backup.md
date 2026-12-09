@@ -380,24 +380,25 @@ GitHub의 알림 설정에 달려 있습니다. https://github.com/settings/noti
 ```bash
 ~/konglog/infra/server/backup.sh
 cd ~/konglog
-docker compose -f infra/server/compose.yaml exec -T db \
-  sh -c 'psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-align --tuples-only' \
-  < infra/server/table-counts.sql
+docker compose -f infra/server/compose.yaml exec -T db sh -c 'psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-align --tuples-only' < infra/server/table-counts.sql
 ```
 
-`테이블 이름|줄 수`가 한 줄씩 나옵니다. 적어 둡니다. `올렸다:` 뒤의 파일 이름도 적어 둡니다.
+`테이블 이름|줄 수`가 한 줄씩 나오고 바로 끝납니다. 적어 둡니다. `올렸다:` 뒤의 파일 이름도 적어 둡니다.
+
+- 셋째 줄은 길어도 한 줄입니다. 전에는 줄 끝에 `\`를 두어 세 줄로 나눠 적었는데, 한 줄로 이어 붙이다 `\`가 남으면 아무 응답 없이 멈춰 있었습니다(2026-12-09). 이유는 "걸리는 곳"에 있습니다.
+- 글이 하나도 없는 DB에서는 `post|0`처럼 0이 나옵니다. 그래도 테이블 이름 네 줄은 나옵니다.
 
 ### 백업 파일 받기
 
-AWS 콘솔의 S3에서 버킷의 `daily/` 폴더를 열고, 방금 적은 이름의 파일을 고른 뒤 "Download"를 누릅니다.
+AWS 콘솔의 S3에서 버킷의 `daily/` 폴더를 열고, 방금 적은 이름의 파일을 고른 뒤 "Download"를 누릅니다. 브라우저가 기본으로 받는 다운로드 폴더에 그대로 두면 됩니다. 저장소 폴더 밖이기만 하면 됩니다.
 
 ### 내 컴퓨터에서 되살리기
 
-Docker Desktop이 켜져 있어야 합니다. 저장소 폴더에서 돌립니다. PowerShell과 Git Bash 어느 쪽에서도 같습니다. `<받은 파일>`은 받은 파일의 경로로 바꿉니다.
+Docker Desktop이 켜져 있어야 합니다. PowerShell을 열고 저장소 폴더에서 돌립니다. `<파일 이름>`은 받은 파일의 이름으로 바꿉니다.
 
-```bash
+```powershell
 docker run -d --name konglog-restore-check -e POSTGRES_USER=restore -e POSTGRES_PASSWORD=restore-check -e POSTGRES_DB=konglog postgres:18
-docker cp <받은 파일> konglog-restore-check:/tmp/backup.dump
+docker cp "$HOME\Downloads\<파일 이름>" konglog-restore-check:/tmp/backup.dump
 docker exec konglog-restore-check pg_restore --username restore --dbname konglog --no-owner --exit-on-error /tmp/backup.dump
 docker cp infra/server/table-counts.sql konglog-restore-check:/tmp/table-counts.sql
 docker exec konglog-restore-check psql --username restore --dbname konglog --no-align --tuples-only --file /tmp/table-counts.sql
@@ -411,6 +412,9 @@ docker exec konglog-restore-check psql --username restore --dbname konglog --no-
 | 4, 5 | 서버에서 돌린 것과 같은 방법으로 줄 수를 셉니다 |
 
 - 첫 줄을 돌린 뒤 몇 초 기다렸다가 셋째 줄을 돌립니다. DB가 뜨기 전이면 `connection ... failed`가 나옵니다. 그러면 다시 돌립니다.
+- 둘째 줄에는 파일이 있는 폴더까지 적습니다. `$HOME\Downloads`는 내 계정의 다운로드 폴더입니다. 다른 곳에 받았으면 그 경로를 적습니다. 파일 이름만 적으면 지금 있는 폴더에서 찾다가 실패합니다("걸리는 곳").
+- Git Bash에서는 돌리지 않습니다. Git Bash는 `/tmp/backup.dump`처럼 `/`로 시작하는 값을 윈도우 경로(`C:/Users/.../Temp/backup.dump`)로 바꿔서 넘깁니다. 그러면 셋째 줄과 다섯째 줄이 컨테이너 안의 파일을 찾지 못합니다. 값이 바뀌는 것은 2026-12-09에 `docker run --rm postgres:18 echo /tmp/backup.dump`로 확인했습니다.
+- 다섯째 줄에서 아무것도 나오지 않으면 되살아난 것이 없는 것입니다. 빈 DB에는 테이블이 없어서 한 줄도 나오지 않습니다. 둘째 줄과 셋째 줄이 실패하지 않았는지 봅니다.
 - `--no-owner`: 서버의 DB 계정이 이 연습용 DB에는 없어서, 테이블의 주인을 연습용 계정으로 합니다.
 - `--exit-on-error`: 하나라도 실패하면 멈춥니다. 반쯤 되살아난 것을 된 것으로 보지 않기 위해서입니다.
 
@@ -418,11 +422,12 @@ docker exec konglog-restore-check psql --username restore --dbname konglog --no-
 
 ### 치우기
 
-```bash
+```powershell
 docker rm -f konglog-restore-check
+Remove-Item "$HOME\Downloads\<파일 이름>"
 ```
 
-받은 백업 파일도 지웁니다.
+둘째 줄은 받은 백업 파일을 지웁니다. 휴지통을 거치지 않고 바로 지워집니다.
 
 ## 걸리는 곳
 
@@ -450,6 +455,14 @@ AWS 콘솔에서 권한을 만들 때 나오는 메시지입니다.
 | 메시지 | 볼 곳 |
 | --- | --- |
 | `The specified value for policyDocument is invalid. It must contain only printable ASCII characters.` | 붙여 넣은 JSON에 한글이 남아 있습니다. `<버킷 이름>`을 바꾸지 않았는지 봅니다. 3번에서 겪었습니다(2026-12-08) |
+
+7번의 복구 연습에서 겪은 것입니다(2026-12-09).
+
+| 나온 것 | 볼 곳 |
+| --- | --- |
+| 서버에서 줄 수를 세는 명령이 아무 응답 없이 멈춰 있다 | 명령에 `\<`가 들어갔는지 봅니다. 여러 줄로 적힌 명령을 한 줄로 이어 붙이면 줄 끝의 `\`가 남습니다. 터미널은 `\<`를 "파일을 넣어 주는 기호"가 아니라 글자 `<`로 읽어서, SQL 파일이 전달되지 않고 `psql`이 키보드 입력을 기다립니다. `Ctrl+C`로 끊고 `\` 없이 다시 돌립니다. 조회만 하는 명령이라 끊어도 바뀌는 것이 없습니다 |
+| `GetFileAttributesEx <지금 폴더>\<파일 이름>: The system cannot find the file specified.` | `docker cp`에 파일 이름만 적었습니다. 받은 폴더까지 적습니다 |
+| `pg_restore: error: could not open input file "/tmp/backup.dump": No such file or directory` | 앞의 `docker cp`가 실패해서 컨테이너 안에 파일이 없습니다. `docker cp`부터 다시 합니다. 컨테이너는 다시 만들지 않아도 됩니다 |
 
 ## 키를 바꾸거나 없앨 때
 
