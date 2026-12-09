@@ -43,8 +43,12 @@ public class AuthController {
     /** 로그인한 사람의 정보를 세션에 저장한다. 다음 요청부터 Spring Security가 세션에서 읽는다. */
     private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
 
+    /** CSRF 토큰을 두는 곳. 로그인에 성공하면 새 토큰을 만들어 여기에 넣는다. */
+    private final CsrfTokenRepository csrfTokenRepository;
+
     public AuthController(AuthenticationManager authenticationManager, CsrfTokenRepository csrfTokenRepository) {
         this.authenticationManager = authenticationManager;
+        this.csrfTokenRepository = csrfTokenRepository;
         this.sessionAuthenticationStrategy = new CompositeSessionAuthenticationStrategy(List.of(
                 // 로그인 전에 쓰던 세션 번호를 계속 쓰면, 그 번호를 미리 알고 있던 사람이 로그인된 세션을 쓸 수 있다.
                 new ChangeSessionIdAuthenticationStrategy(), new CsrfAuthenticationStrategy(csrfTokenRepository)));
@@ -64,6 +68,9 @@ public class AuthController {
         Authentication authentication = authenticate(login);
 
         sessionAuthenticationStrategy.onAuthentication(authentication, request, response);
+        // 새 CSRF 토큰을 여기서 바로 만들어 세션에 넣는다. 토큰이 없는 채로 두면, 로그인 직후 동시에 온 요청들이
+        // 저마다 토큰을 만들어 세션에 넣으려다 하나만 성공하고 나머지는 500이 된다.
+        csrfTokenRepository.saveToken(csrfTokenRepository.generateToken(request), request, response);
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);

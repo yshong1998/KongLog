@@ -6,9 +6,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -383,6 +385,23 @@ class AuthApiTest {
     }
 
     @Test
+    void 로그인_직후_CSRF_토큰을_동시에_받아도_모두_쓸_수_있다() throws Exception {
+        Browser browser = new Browser();
+        browser.fetchCsrfToken();
+        browser.post("/api/auth/login", loginBody(ADMIN_EMAIL, PASSWORD));
+
+        // 화면의 여러 곳이 동시에 토큰을 받는 경우다.
+        List<HttpResponse<String>> responses = browser.getAtOnce("/api/auth/csrf", 4);
+
+        assertThat(responses).extracting(HttpResponse::statusCode).containsOnly(200);
+        for (HttpResponse<String> response : responses) {
+            browser.csrfToken = (String) json(response).get("token");
+            // CSRF 검사를 통과한다. 관리자 API가 아직 없어서 404다.
+            assertThat(browser.post("/api/admin/posts", "{}").statusCode()).isEqualTo(404);
+        }
+    }
+
+    @Test
     void 관리자여도_CSRF_토큰_없이_내용을_바꾸는_요청은_403이다() throws Exception {
         Browser browser = new Browser();
         browser.login(ADMIN_EMAIL, PASSWORD);
@@ -498,6 +517,20 @@ class AuthApiTest {
                 request.header(csrfHeaderName, csrfToken);
             }
             return send(request);
+        }
+
+        /** 같은 쿠키로 같은 요청을 동시에 보낸다. 응답의 쿠키는 기억하지 않는다. */
+        List<HttpResponse<String>> getAtOnce(String path, int count) throws Exception {
+            HttpRequest request = request(path).GET().build();
+            List<CompletableFuture<HttpResponse<String>>> sending = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                sending.add(http.sendAsync(request, HttpResponse.BodyHandlers.ofString()));
+            }
+            List<HttpResponse<String>> responses = new ArrayList<>();
+            for (CompletableFuture<HttpResponse<String>> each : sending) {
+                responses.add(each.get());
+            }
+            return responses;
         }
 
         private HttpRequest.Builder request(String path) {
