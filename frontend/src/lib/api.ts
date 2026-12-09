@@ -209,7 +209,7 @@ export async function getTags(): Promise<ApiResult<Tag[]>> {
  * 그래서 로그인 요청은 브라우저가 직접 보내야 한다. Next.js 서버가 대신 보내면 쿠키가 브라우저에 남지 않는다.
  *
  * - 서버에서 부르는 것: getMe. 위의 글 API처럼 API_BASE_URL로 백엔드를 부른다.
- * - 브라우저에서 부르는 것: login. 지금 사이트의 /api/...를 부른다. 백엔드로 가는 길은 next.config.ts에 적혀 있다.
+ * - 브라우저에서 부르는 것: login, logout. 지금 사이트의 /api/...를 부른다. 백엔드로 가는 길은 next.config.ts에 적혀 있다.
  */
 
 /** 백엔드가 로그인 세션을 담아 두는 쿠키의 이름. */
@@ -366,4 +366,225 @@ export async function login(
     }
   }
   return { ok: false, reason: "failed" };
+}
+
+/**
+ * 내용을 바꾸는 요청(POST, PUT, DELETE)을 CSRF 토큰과 함께 보낸다. 브라우저에서만 부른다.
+ * 연결하지 못했거나 토큰을 받지 못하면 undefined다. 그 밖에는 받은 응답을 그대로 돌려준다.
+ *
+ * 토큰이 맞지 않으면(403) 새로 받아 한 번만 더 보낸다. 로그인하거나 세션이 끝나 토큰을 쓸 수 없게 된 경우다.
+ * 두 번째에도 403이면 그 응답을 돌려준다. 백엔드는 관리자가 아닐 때도 403을 주고, 응답으로는 둘을 구분할 수 없다.
+ */
+async function sendWithCsrf(
+  path: string,
+  method: "POST" | "PUT" | "DELETE",
+): Promise<Response | undefined> {
+  let response: Response | undefined;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const csrf = await loadCsrfToken();
+    if (csrf === undefined) {
+      return undefined;
+    }
+    try {
+      response = await fetch(path, {
+        method,
+        headers: { [csrf.headerName]: csrf.token },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      return undefined;
+    }
+    if (response.status !== 403) {
+      return response;
+    }
+    csrfToken = undefined;
+  }
+  return response;
+}
+
+/**
+ * 로그아웃한다. 브라우저에서만 부른다. 백엔드가 세션을 바로 지운다.
+ * 로그인하지 않은 상태에서 불러도 성공이다.
+ */
+export async function logout(): Promise<{ ok: boolean }> {
+  const response = await sendWithCsrf("/api/auth/logout", "POST");
+  if (response === undefined || !response.ok) {
+    return { ok: false };
+  }
+  // 로그아웃하면 토큰도 함께 없어진다. 버려 두면 다음에 쓸 때 새로 받는다.
+  csrfToken = undefined;
+  return { ok: true };
+}
+
+/*
+ * 관리자 글 API. 관리자로 로그인한 세션 쿠키가 있어야 한다. 실제로 막는 것은 백엔드다.
+ *
+ * - 서버에서 부르는 것: getAdminPosts. 화면을 만들 때 브라우저의 세션 쿠키를 실어 보낸다.
+ * - 브라우저에서 부르는 것: publishPost, unpublishPost, deletePost. 내용을 바꾸는 요청이라 CSRF 토큰을 넣는다.
+ *
+ * 글은 슬러그가 아니라 id(숫자)로 가리킨다. 초안은 슬러그가 없을 수 있다.
+ */
+
+/** 글의 상태. DRAFT는 초안, PUBLISHED는 게시다. */
+export type PostStatus = "DRAFT" | "PUBLISHED";
+
+/** 관리자 글 목록에 실리는 글 하나. 초안도 들어 있다. 본문과 요약은 없다. */
+export type AdminPostSummary = {
+  id: number;
+  title: string;
+  /** 정하지 않은 초안은 null이다. */
+  slug: string | null;
+  /** 게시 중인지는 이 값으로 판단한다. publishedAt으로 판단하면 안 된다. */
+  status: PostStatus;
+  /** 태그 이름들. 이름순이고, 없으면 빈 배열이다. */
+  tags: string[];
+  /** 마지막 수정 시각. 무엇이든 바뀌면 달라진다. 항상 UTC로 온다. */
+  updatedAt: string;
+  /** 처음 게시한 시각. 한 번도 게시하지 않았으면 null이다. 게시를 취소해도 남는다. */
+  publishedAt: string | null;
+};
+
+/** 관리자 글 목록을 받은 결과. 로그인이 끝났거나 관리자가 아니면 denied로 구분한다. */
+export type AdminPostsResult =
+  | ApiResult<AdminPostSummary[]>
+  | { ok: false; denied: true };
+
+function isTimestamp(value: unknown): value is string {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+function isAdminPostSummary(value: unknown): value is AdminPostSummary {
+  return (
+    isRecord(value) &&
+    typeof value.id === "number" &&
+    typeof value.title === "string" &&
+    (value.slug === null || typeof value.slug === "string") &&
+    (value.status === "DRAFT" || value.status === "PUBLISHED") &&
+    Array.isArray(value.tags) &&
+    value.tags.every((tag) => typeof tag === "string") &&
+    isTimestamp(value.updatedAt) &&
+    (value.publishedAt === null || isTimestamp(value.publishedAt))
+  );
+}
+
+/**
+ * 초안을 포함한 전체 글을 받는다. 서버에서 화면을 만들 때 쓴다.
+ * 한 번에 모두 온다. 순서는 마지막 수정 시각 최신순이고, 받은 순서를 바꾸지 않는다.
+ */
+export async function getAdminPosts(
+  sessionCookie: string,
+): Promise<AdminPostsResult> {
+  try {
+    const response = await fetch(apiUrl("/api/admin/posts"), {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionCookie}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (response.status === 401 || response.status === 403) {
+      return { ok: false, denied: true };
+    }
+    if (!response.ok) {
+      return { ok: false };
+    }
+    const body: unknown = await response.json();
+    if (
+      !isRecord(body) ||
+      !Array.isArray(body.posts) ||
+      !body.posts.every(isAdminPostSummary)
+    ) {
+      return { ok: false };
+    }
+    return { ok: true, data: body.posts };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** 게시하려면 채워져 있어야 하는 칸. */
+export type PublishField = "title" | "slug" | "summary" | "content";
+
+const PUBLISH_FIELDS: readonly string[] = ["title", "slug", "summary", "content"];
+
+function isPublishField(value: unknown): value is PublishField {
+  return typeof value === "string" && PUBLISH_FIELDS.includes(value);
+}
+
+/**
+ * 글에 동작(게시, 게시 취소, 삭제)을 한 결과.
+ * - loggedOut: 로그인이 끝났다.
+ * - notFound: 그 글이 없다. 다른 곳에서 이미 지운 경우다.
+ * - missingForPublish: 게시에 필요한 칸이 비어 있다. missing에 빈 칸의 이름이 들어 있다.
+ * - failed: 그 밖의 실패. 연결 실패, 서버 오류, 약속과 다른 응답.
+ */
+export type PostActionResult =
+  | { ok: true }
+  | { ok: false; reason: "loggedOut" | "notFound" | "failed" }
+  | { ok: false; reason: "missingForPublish"; missing: PublishField[] };
+
+/** 게시하지 못한 까닭이 빈 칸이면 그 칸들을 돌려준다. 다른 까닭이거나 읽지 못하면 undefined다. */
+async function readMissingFields(
+  response: Response,
+): Promise<PublishField[] | undefined> {
+  try {
+    const body: unknown = await response.json();
+    if (
+      !isRecord(body) ||
+      body.code !== "MISSING_FOR_PUBLISH" ||
+      !Array.isArray(body.missing)
+    ) {
+      return undefined;
+    }
+    const missing = body.missing.filter(isPublishField);
+    return missing.length > 0 ? missing : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 관리자 글 하나에 동작을 보내고, 응답의 상태 코드를 결과로 바꾼다. */
+async function sendPostAction(
+  path: string,
+  method: "POST" | "DELETE",
+): Promise<PostActionResult> {
+  const response = await sendWithCsrf(path, method);
+  if (response === undefined) {
+    return { ok: false, reason: "failed" };
+  }
+  if (response.ok) {
+    return { ok: true };
+  }
+  if (response.status === 401) {
+    return { ok: false, reason: "loggedOut" };
+  }
+  if (response.status === 404) {
+    return { ok: false, reason: "notFound" };
+  }
+  if (response.status === 400) {
+    const missing = await readMissingFields(response);
+    if (missing !== undefined) {
+      return { ok: false, reason: "missingForPublish", missing };
+    }
+  }
+  return { ok: false, reason: "failed" };
+}
+
+/**
+ * 글을 게시한다. 브라우저에서만 부른다.
+ * 제목, 슬러그, 요약, 본문이 모두 있어야 한다. 빈 것이 있으면 missingForPublish다.
+ * 이미 게시된 글을 게시해도 오류가 아니다.
+ */
+export function publishPost(id: number): Promise<PostActionResult> {
+  return sendPostAction(`/api/admin/posts/${id}/publish`, "POST");
+}
+
+/**
+ * 글의 게시를 취소한다. 브라우저에서만 부른다. 글이 초안으로 돌아가고 독자에게 보이지 않는다.
+ * 초안을 게시 취소해도 오류가 아니다.
+ */
+export function unpublishPost(id: number): Promise<PostActionResult> {
+  return sendPostAction(`/api/admin/posts/${id}/unpublish`, "POST");
+}
+
+/** 글을 지운다. 브라우저에서만 부른다. 되돌릴 수 없다. */
+export function deletePost(id: number): Promise<PostActionResult> {
+  return sendPostAction(`/api/admin/posts/${id}`, "DELETE");
 }
