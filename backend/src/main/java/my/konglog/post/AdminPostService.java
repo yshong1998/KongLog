@@ -4,16 +4,9 @@ import static java.util.stream.Collectors.groupingBy;
 import static java.util.stream.Collectors.mapping;
 import static java.util.stream.Collectors.toList;
 
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import my.konglog.tag.AdminTagService;
-import my.konglog.tag.InvalidTagNameException;
-import my.konglog.tag.Tag;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,12 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AdminPostService {
 
-    /** 슬러그가 겹치지 않게 지키는 DB 규칙의 이름. V1에서 만들었다. */
-    private static final String SLUG_UNIQUE_CONSTRAINT = "uq_post_slug";
-
     private final PostRepository postRepository;
 
-    private final AdminTagService adminTagService;
+    private final PostWriter postWriter;
 
     /**
      * 초안을 포함한 글 목록. 마지막 수정 시각 최신순이다.
@@ -71,8 +61,8 @@ public class AdminPostService {
         }
 
         Post post = Post.draft(fields.title(), fields.slug(), fields.summary(), fields.content());
-        tags(request.tags()).forEach(post::addTag);
-        return AdminPostResponse.from(save(post));
+        postWriter.tags(request.tags()).forEach(post::addTag);
+        return AdminPostResponse.from(postWriter.save(post));
     }
 
     /**
@@ -94,8 +84,14 @@ public class AdminPostService {
             throw PostApiException.slugDuplicated();
         }
 
-        post.update(fields.title(), fields.slug(), fields.summary(), fields.content(), tags(request.tags()), now());
-        return AdminPostResponse.from(save(post));
+        post.update(
+                fields.title(),
+                fields.slug(),
+                fields.summary(),
+                fields.content(),
+                postWriter.tags(request.tags()),
+                PostWriter.now());
+        return AdminPostResponse.from(postWriter.save(post));
     }
 
     /** 게시한다. 이미 게시 글이면 아무것도 바꾸지 않는다. */
@@ -107,17 +103,17 @@ public class AdminPostService {
             if (!missing.isEmpty()) {
                 throw PostApiException.missingForPublish(missing);
             }
-            post.publish(now());
+            post.publish(PostWriter.now());
         }
-        return AdminPostResponse.from(save(post));
+        return AdminPostResponse.from(postWriter.save(post));
     }
 
     /** 게시를 취소해 초안으로 되돌린다. 이미 초안이면 아무것도 바꾸지 않는다. */
     @Transactional
     public AdminPostResponse unpublish(long id) {
         Post post = lock(id);
-        post.unpublish(now());
-        return AdminPostResponse.from(save(post));
+        post.unpublish(PostWriter.now());
+        return AdminPostResponse.from(postWriter.save(post));
     }
 
     /** 글을 지운다. 되돌릴 수 없다. 글에 붙어 있던 태그는 남는다. */
@@ -139,36 +135,5 @@ public class AdminPostService {
         if (requested != post.getVersion()) {
             throw PostApiException.versionConflict(post.getVersion());
         }
-    }
-
-    private Set<Tag> tags(List<String> names) {
-        try {
-            return adminTagService.findOrCreate(names == null ? List.of() : names);
-        } catch (InvalidTagNameException e) {
-            throw PostApiException.invalidInput("tags", e.getMessage());
-        }
-    }
-
-    /**
-     * 바뀐 것을 DB에 바로 보낸다. 응답에 담을 버전이 이때 정해진다.
-     *
-     * <p>슬러그가 겹치는지는 저장하기 전에 한 번 확인한다. 그래도 같은 슬러그의 요청이 동시에 둘 오면(저장 버튼을
-     * 빠르게 두 번 누른 경우) 둘 다 확인을 통과하고, 뒤의 것이 여기서 DB의 규칙에 걸린다. 그때도 409로 알린다.
-     */
-    private Post save(Post post) {
-        try {
-            return postRepository.saveAndFlush(post);
-        } catch (DataIntegrityViolationException e) {
-            String cause = e.getMostSpecificCause().getMessage();
-            if (cause != null && cause.contains(SLUG_UNIQUE_CONSTRAINT)) {
-                throw PostApiException.slugDuplicated();
-            }
-            throw e;
-        }
-    }
-
-    /** 지금 시각. DB가 저장하는 단위(100만분의 1초)에 맞춘다. 그래야 응답의 값과 다시 읽은 값이 같다. */
-    private static Instant now() {
-        return Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 }
