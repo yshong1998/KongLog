@@ -3,8 +3,11 @@ package my.konglog.auth;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -34,6 +37,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 public class AuthController {
 
+    private static final Logger log = LoggerFactory.getLogger(AuthController.class);
+
     private final AuthenticationManager authenticationManager;
 
     /**
@@ -58,6 +63,8 @@ public class AuthController {
      * 로그인. 성공하면 세션 쿠키를 내려준다.
      *
      * <p>없는 이메일과 틀린 비밀번호는 똑같은 401이다. 응답으로 어떤 이메일이 가입돼 있는지 알 수 없어야 한다.
+     *
+     * <p>이메일과 비밀번호를 확인하다 서버 쪽에서 오류가 나면(예: 회원을 찾다가 난 DB 오류) 500이다.
      */
     @PostMapping("/login")
     public MeResponse login(
@@ -106,9 +113,17 @@ public class AuthController {
     private Authentication authenticate(LoginRequest login) {
         try {
             return authenticationManager.authenticate(
-                    UsernamePasswordAuthenticationToken.unauthenticated(login.email().strip(), login.password()));
-        } catch (AuthenticationException e) {
+                    UsernamePasswordAuthenticationToken.unauthenticated(login.email(), login.password()));
+        } catch (BadCredentialsException e) {
+            // 없는 이메일과 틀린 비밀번호가 여기로 온다.
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않다", e);
+        } catch (AuthenticationException e) {
+            // 그 밖의 것은 입력이 틀린 것이 아니라 확인하는 쪽의 고장이다. Spring Security는 회원을 찾다가 난
+            // 오류도 AuthenticationException으로 감싸서 던진다. 이것까지 401로 바꾸면 맞는 비밀번호를 넣은
+            // 사람이 "틀렸다"는 답을 받고, 서버에는 기록이 남지 않아 원인을 찾을 수 없다.
+            // 그대로 다시 던지지 않는다. Spring Security가 AuthenticationException을 보면 401로 답한다.
+            log.error("로그인을 확인하다 서버 쪽 오류가 났다", e);
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "로그인을 확인하지 못했다", e);
         }
     }
 }

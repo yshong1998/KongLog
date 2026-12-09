@@ -77,6 +77,21 @@ class MemberRepositoryTest {
         assertThatThrownBy(() -> insert(email, false)).isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "hong@example.com\n",
+                "hong@example.com\r\n",
+                "hong@example.com\t",
+                "\thong@example.com",
+                "hong\n@example.com",
+                "hong@example.com\u007f",
+                "hong@example.com\u0085"
+            })
+    void 탭이나_줄바꿈_같은_제어_문자가_있는_이메일은_넣을_수_없다(String email) {
+        assertThatThrownBy(() -> insert(email, false)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     @Test
     void 관리자_여부를_적지_않고_넣으면_관리자가_아니다() {
         jdbcTemplate.update("insert into member (email, password_hash) values ('hong@example.com', '{bcrypt}hash')");

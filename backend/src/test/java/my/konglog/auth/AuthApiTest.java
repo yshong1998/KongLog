@@ -1,6 +1,8 @@
 package my.konglog.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -12,9 +14,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
+import my.konglog.member.MemberRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,8 +26,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.json.JsonParserFactory;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * 로그인, 로그아웃, 내 정보, 권한 규칙, CSRF 검사를 확인한다.
@@ -35,6 +43,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
  * 테스트가 끝날 때 직접 지운다. 회원은 이메일이 {@code @auth-test.example}로 끝나는 것만 만들고 지운다.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@ExtendWith(OutputCaptureExtension.class)
 class AuthApiTest {
 
     /** 대문자를 섞어 둔다. 저장된 표기와 다른 대소문자로 로그인되는지 확인하는 데 쓴다. */
@@ -59,6 +68,10 @@ class AuthApiTest {
 
     @Autowired
     PasswordEncoder passwordEncoder;
+
+    /** 진짜 조회를 그대로 쓴다. 조회가 실패하는 상황을 만들 때만 테스트가 끼어든다. */
+    @MockitoSpyBean
+    MemberRepository memberRepository;
 
     @BeforeEach
     void setUp() {
@@ -109,7 +122,14 @@ class AuthApiTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"admin@auth-test.example", "ADMIN@AUTH-TEST.EXAMPLE", "  Admin@auth-test.example  "})
+    @ValueSource(
+            strings = {
+                "admin@auth-test.example",
+                "ADMIN@AUTH-TEST.EXAMPLE",
+                "  Admin@auth-test.example  ",
+                "Admin@auth-test.example\n",
+                "\tAdmin@auth-test.example\r\n"
+            })
     void 이메일은_대소문자를_구분하지_않고_앞뒤_공백을_지운다(String email) throws Exception {
         Browser browser = new Browser();
 
@@ -164,6 +184,8 @@ class AuthApiTest {
                 "{\"email\":\" \",\"password\":\"correct-password\"}",
                 "{\"email\":\"admin@auth-test.example\",\"password\":\"\"}",
                 "{\"email\":\"admin\\u0000@auth-test.example\",\"password\":\"correct-password\"}",
+                "{\"email\":\"admin\\n@auth-test.example\",\"password\":\"correct-password\"}",
+                "{\"email\":\"admin@auth-test.example\\u0000\",\"password\":\"correct-password\"}",
                 "이건 JSON이 아니다"
             })
     void 이메일이나_비밀번호가_빠진_로그인_요청은_400이다(String body) throws Exception {
@@ -171,6 +193,22 @@ class AuthApiTest {
         browser.fetchCsrfToken();
 
         assertThat(browser.post("/api/auth/login", body).statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    void 회원을_찾다가_서버_쪽_오류가_나면_로그인_실패가_아니라_500이고_기록에_남는다(CapturedOutput output) throws Exception {
+        doThrow(new DataAccessResourceFailureException("테스트가 일부러 낸 조회 오류"))
+                .when(memberRepository)
+                .findByEmail(anyString());
+        Browser browser = new Browser();
+
+        HttpResponse<String> response = browser.login(ADMIN_EMAIL, PASSWORD);
+
+        // 맞는 비밀번호를 넣었는데 "이메일 또는 비밀번호가 올바르지 않다"로 보이면 원인을 찾을 수 없다
+        assertThat(response.statusCode()).isEqualTo(500);
+        assertThat(json(response)).containsOnlyKeys("timestamp", "status", "error", "path");
+        assertThat(output).contains("테스트가 일부러 낸 조회 오류");
+        assertThat(browser.get("/api/auth/me").statusCode()).isEqualTo(401);
     }
 
     @Test
@@ -215,6 +253,33 @@ class AuthApiTest {
                 .contains("Path=/")
                 // 400일. 브라우저를 닫아도 쿠키가 남는다
                 .contains("Max-Age=34560000");
+    }
+
+    @Test
+    void 비밀번호를_바꿔도_세션은_남고_README의_명령으로_지우면_전에_받은_쿠키로_들어올_수_없다() throws Exception {
+        Browser admin = new Browser();
+        admin.login(ADMIN_EMAIL, PASSWORD);
+        Browser member = new Browser();
+        member.login(MEMBER_EMAIL, PASSWORD);
+
+        jdbcTemplate.update(
+                "update member set password_hash = ? where lower(email) = lower(?)",
+                passwordEncoder.encode("new-password"),
+                ADMIN_EMAIL);
+        // 세션은 로그인하던 순간의 정보를 담고 있어서, 비밀번호만 바꿔서는 끝나지 않는다
+        assertThat(admin.get("/api/auth/me").statusCode()).isEqualTo(200);
+
+        // README의 명령. 이메일의 대소문자가 저장된 표기와 달라도 지워진다
+        jdbcTemplate.update(
+                "delete from spring_session where lower(principal_name) = lower(?)", ADMIN_EMAIL.toUpperCase());
+
+        assertThat(admin.get("/api/auth/me").statusCode()).isEqualTo(401);
+        // 다른 회원의 세션은 그대로다
+        assertThat(member.get("/api/auth/me").statusCode()).isEqualTo(200);
+        // 세션에 담겨 있던 값도 함께 지워진다. 남은 것은 다른 회원의 세션에 딸린 것뿐이다
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(distinct session_primary_id) from spring_session_attributes", Integer.class))
+                .isEqualTo(1);
     }
 
     @Test
@@ -469,7 +534,12 @@ class AuthApiTest {
     }
 
     private static String loginBody(String email, String password) {
-        return "{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}";
+        return "{\"email\":\"" + jsonEscaped(email) + "\",\"password\":\"" + password + "\"}";
+    }
+
+    /** 탭과 줄바꿈을 JSON 문자열 안에 쓸 수 있는 표기로 바꾼다. 그대로 넣으면 JSON이 아니게 된다. */
+    private static String jsonEscaped(String value) {
+        return value.replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r");
     }
 
     private static Map<String, Object> json(HttpResponse<String> response) {
