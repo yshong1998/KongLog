@@ -129,7 +129,8 @@
   --radius-md: 12px;
   --radius-pill: 999px;
 
-  /* 폭: max-w-content(본문), max-w-wide(목차나 태그 모음이 옆에 붙는 화면) */
+  /* 폭: max-w-form(로그인 같은 좁은 폼 화면), max-w-content(본문), max-w-wide(목차나 태그 모음이 옆에 붙는 화면) */
+  --container-form: 400px;
   --container-content: 720px;
   --container-wide: 1080px;
 }

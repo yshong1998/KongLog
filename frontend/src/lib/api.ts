@@ -201,3 +201,169 @@ export async function getTags(): Promise<ApiResult<Tag[]>> {
   }
   return { ok: true, data: body.tags };
 }
+
+/*
+ * 로그인.
+ *
+ * 로그인은 세션 쿠키 방식이다. 쿠키는 자바스크립트에서 읽을 수 없고(HttpOnly) 브라우저가 알아서 보낸다.
+ * 그래서 로그인 요청은 브라우저가 직접 보내야 한다. Next.js 서버가 대신 보내면 쿠키가 브라우저에 남지 않는다.
+ *
+ * - 서버에서 부르는 것: getMe. 위의 글 API처럼 API_BASE_URL로 백엔드를 부른다.
+ * - 브라우저에서 부르는 것: login. 지금 사이트의 /api/...를 부른다. 백엔드로 가는 길은 next.config.ts에 적혀 있다.
+ */
+
+/** 백엔드가 로그인 세션을 담아 두는 쿠키의 이름. */
+export const SESSION_COOKIE_NAME = "SESSION";
+
+/** 로그인한 회원. */
+export type Me = {
+  email: string;
+  /** 관리자인지. 화면에서 가리는 것은 편의일 뿐이고, 실제로 막는 것은 백엔드다. */
+  admin: boolean;
+};
+
+/** 내 정보를 받은 결과. 로그인하지 않았거나 로그인이 끝났으면 loggedOut으로 구분한다. */
+export type MeResult = ApiResult<Me> | { ok: false; loggedOut: true };
+
+function isMe(value: unknown): value is Me {
+  return (
+    isRecord(value) &&
+    typeof value.email === "string" &&
+    typeof value.admin === "boolean"
+  );
+}
+
+/**
+ * 로그인한 회원의 정보를 받는다. 서버에서 화면을 만들 때 쓴다.
+ *
+ * 세션 쿠키는 브라우저에 있어서, Next.js 서버가 백엔드를 부를 때는 따라가지 않는다.
+ * 브라우저가 보낸 세션 쿠키의 값을 받아 백엔드 요청에 그대로 실어 보낸다.
+ */
+export async function getMe(sessionCookie: string): Promise<MeResult> {
+  try {
+    const response = await fetch(apiUrl("/api/auth/me"), {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionCookie}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (response.status === 401) {
+      return { ok: false, loggedOut: true };
+    }
+    if (!response.ok) {
+      return { ok: false };
+    }
+    const body: unknown = await response.json();
+    return isMe(body) ? { ok: true, data: body } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * CSRF 토큰. 다른 사이트가 로그인한 사람의 브라우저를 이용해 몰래 보내는 요청을 막는 값이다.
+ * 내용을 바꾸는 요청(POST, PUT, DELETE)에 headerName 이름의 헤더로 token을 넣어 보낸다.
+ */
+type CsrfToken = { headerName: string; token: string };
+
+function isCsrfToken(value: unknown): value is CsrfToken {
+  return (
+    isRecord(value) &&
+    typeof value.headerName === "string" &&
+    typeof value.token === "string"
+  );
+}
+
+/*
+ * 받아 둔 CSRF 토큰. 브라우저에서만 쓰고, 메모리(이 변수)에만 둔다.
+ * localStorage 같은 브라우저 저장소에 넣지 않는다. 화면을 새로 열면 없어지고, 필요할 때 다시 받는다.
+ */
+let csrfToken: CsrfToken | undefined;
+
+/**
+ * CSRF 토큰을 돌려준다. 받아 둔 것이 없으면 새로 받는다. 받지 못하면 undefined다.
+ * 세션이 없을 때 부르면 백엔드가 세션을 만들고 쿠키를 내려준다. 그래서 화면을 열 때가 아니라 보낼 때 받는다.
+ */
+async function loadCsrfToken(): Promise<CsrfToken | undefined> {
+  if (csrfToken !== undefined) {
+    return csrfToken;
+  }
+  try {
+    const response = await fetch("/api/auth/csrf", {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      return undefined;
+    }
+    const body: unknown = await response.json();
+    if (!isCsrfToken(body)) {
+      return undefined;
+    }
+    csrfToken = body;
+    return body;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 로그인한 결과.
+ * - rejected: 이메일이 없거나 비밀번호가 틀렸다. 어느 쪽인지는 백엔드가 알려 주지 않는다.
+ * - failed: 그 밖의 실패. 연결 실패, 서버 오류, 약속과 다른 응답.
+ */
+export type LoginResult =
+  | { ok: true }
+  | { ok: false; reason: "rejected" | "failed" };
+
+/**
+ * 이메일과 비밀번호로 로그인한다. 브라우저에서만 부른다.
+ * 성공하면 브라우저에 세션 쿠키가 남는다. 프론트가 저장하거나 꺼내 쓸 값은 없다.
+ *
+ * 같은 요청을 동시에 두 번 보내면 백엔드가 한쪽에 500을 준다. 응답이 오기 전에 다시 부르지 않는다.
+ */
+export async function login(
+  email: string,
+  password: string,
+): Promise<LoginResult> {
+  // 토큰이 맞지 않으면(403) 새로 받아 한 번만 더 보낸다. 세션이 끝나 토큰을 쓸 수 없게 된 경우다.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const csrf = await loadCsrfToken();
+    if (csrf === undefined) {
+      return { ok: false, reason: "failed" };
+    }
+
+    let response: Response;
+    try {
+      response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          [csrf.headerName]: csrf.token,
+        },
+        body: JSON.stringify({ email, password }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      return { ok: false, reason: "failed" };
+    }
+
+    if (response.status === 403) {
+      csrfToken = undefined;
+      continue;
+    }
+    if (response.status === 401) {
+      return { ok: false, reason: "rejected" };
+    }
+    if (!response.ok) {
+      return { ok: false, reason: "failed" };
+    }
+
+    // 로그인 전에 받은 토큰은 로그인 뒤에 쓸 수 없다. 버려 두면 다음에 쓸 때 새로 받는다.
+    csrfToken = undefined;
+    try {
+      const body: unknown = await response.json();
+      return isMe(body) ? { ok: true } : { ok: false, reason: "failed" };
+    } catch {
+      return { ok: false, reason: "failed" };
+    }
+  }
+  return { ok: false, reason: "failed" };
+}

@@ -18,6 +18,22 @@ const nextConfig: NextConfig = {
    * 그래서 누가 요청하든 <head>에 넣는다. 글 상세는 글을 다 읽은 뒤에 응답을 시작하게 된다.
    */
   htmlLimitedBots: /.*/,
+  /*
+   * 브라우저가 부르는 /api/...를 백엔드로 넘겨준다. 로그인처럼 브라우저가 세션 쿠키를 직접 받아야 하는 호출이 쓴다.
+   * 브라우저는 항상 지금 사이트의 /api/...를 부르고, 백엔드 주소는 모른다.
+   *
+   * - 배포 환경: /api로 시작하는 주소는 Caddy가 먼저 받아 백엔드로 보낸다. 이 설정까지 오지 않는다.
+   * - 로컬: Caddy가 없어서 Next.js 서버가 받는다. 여기서 백엔드로 넘겨준다.
+   *
+   * 주소는 빌드할 때(개발 서버는 뜰 때) 한 번 읽어 고정된다. 빌드한 뒤에 API_BASE_URL을 바꿔도 여기에는 반영되지 않는다.
+   * 프론트의 화면만 쓰는 데이터 주소는 /api가 아니라 /internal 아래에 둔다(src/lib/routes.ts).
+   */
+  async rewrites() {
+    const backend = (
+      process.env.API_BASE_URL ?? "http://localhost:8080"
+    ).replace(/\/+$/, "");
+    return [{ source: "/api/:path*", destination: `${backend}/api/:path*` }];
+  },
   turbopack: {
     rules: {
       "*.css": {
