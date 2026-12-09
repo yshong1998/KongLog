@@ -4,6 +4,8 @@
 # 올라가는 이름은 아래 둘이고, 태그는 그 이미지를 만든 커밋의 번호다. latest는 쓰지 않는다.
 #   ghcr.io/yshong1998/konglog-frontend:<커밋 번호>
 #   ghcr.io/yshong1998/konglog-backend:<커밋 번호>
+# 프론트엔드 이미지에는 사이트 주소가 굳는다. deploy.yml이 부를 때 넘기는 값(site_url)을 쓰고,
+# 풀 리퀘스트에서는 값 없이 만든다. 풀 리퀘스트의 이미지는 어디에도 올라가지 않는다.
 # 서버에 올리는 일은 여기서 하지 않는다. deploy.yml이 이 뒤에 이어서 한다.
 name: Images
 
@@ -16,6 +18,10 @@ on:
         description: 만든 이미지를 보관소에 올릴지. 풀 리퀘스트에서는 이 값이 없어서 올리지 않는다.
         type: boolean
         default: false
+      site_url:
+        description: 프론트엔드 이미지에 굳힐 사이트 주소(NEXT_PUBLIC_SITE_URL). 풀 리퀘스트에서는 이 값이 없어서 http://localhost:3000이 들어간다.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -36,6 +42,8 @@ jobs:
         include:
           - name: frontend
             title: 프론트엔드
+            # 프론트엔드는 사이트 주소를 빌드할 때 읽는다. 값이 비어 있으면 프론트엔드가 http://localhost:3000을 쓴다.
+            build-args: NEXT_PUBLIC_SITE_URL=${{ inputs.site_url }}
           - name: backend
             title: 백엔드
     env:
@@ -61,6 +69,8 @@ jobs:
           # infra/README.md의 "Docker 이미지"에 있는 명령과 같다. 대상 폴더는 frontend 또는 backend다.
           context: ${{ matrix.name }}
           file: infra/docker/${{ matrix.name }}.Dockerfile
+          # 만들 때 넘기는 값. 위 matrix에서 프론트엔드에만 적었고, 백엔드는 비어 있다.
+          build-args: ${{ matrix.build-args }}
           # 서버(Lightsail)의 CPU 종류에 맞춘다.
           platforms: linux/amd64
           push: ${{ inputs.push == true }}

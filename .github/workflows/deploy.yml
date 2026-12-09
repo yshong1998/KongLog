@@ -1,6 +1,6 @@
 # main에 합쳐지면 konglog.my에 반영한다. 세 가지를 차례로 돌리고, 앞의 것이 실패하면 뒤의 것은 돌지 않는다.
 #   1. 검사: ci.yml을 부른다(프론트엔드 lint, 타입 검사, 빌드와 백엔드 테스트).
-#   2. 이미지: images.yml을 불러 이미지 두 개를 만들고 ghcr.io에 올린다.
+#   2. 이미지: images.yml을 불러 이미지 두 개를 만들고 ghcr.io에 올린다. 프론트엔드 이미지에 굳힐 사이트 주소를 넘긴다.
 #   3. 서버에 반영: 서버에 SSH로 접속해 infra/server/deploy.sh를 돌린다. 서버는 새 이미지를 받아 다시 띄운다.
 # 풀 리퀘스트에서는 돌지 않는다. 풀 리퀘스트에서는 ci.yml과 images.yml이 각자 돌고, 비밀 값은 쓰이지 않는다.
 # 비밀 값은 저장소의 Environment "production"에 둔다. main에서 돈 작업만 꺼내 쓸 수 있게 제한해 두었다.
@@ -33,6 +33,9 @@ jobs:
     uses: ./.github/workflows/images.yml
     with:
       push: true
+      # 프론트엔드 이미지에 굳는 사이트 주소. 사이트맵, robots.txt, 공유용 주소에 들어간다. https://로 시작하고 끝에 슬래시가 없다.
+      # 비밀이 아니라서 여기에 적는다. GitHub에 따로 등록하면 빠뜨렸을 때 빌드는 성공하고 주소만 localhost로 나간다.
+      site_url: https://konglog.my
     permissions:
       contents: read
       # 보관소에 올릴 때 필요하다.
