@@ -29,6 +29,10 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-session-jdbc'
     implementation 'org.flywaydb:flyway-database-postgresql'
     runtimeOnly 'org.postgresql:postgresql'
+    // API 문서를 컨트롤러에서 자동으로 만든다. 문서를 브라우저로 보는 화면(Swagger UI)도 함께 들어 있다.
+    // Spring Boot가 버전을 관리하지 않아서 직접 적는다. 3.1.x가 Spring Boot 4.1에 맞춰 만든 버전이다.
+    // 3.2.x는 Spring Boot 4.2에 맞춰 만들어져, 넣으면 Spring Boot 모듈 일부만 4.2로 올라가 버전이 섞인다.
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1'
 
     // Lombok은 컴파일할 때만 쓴다. 쓰는 범위는 CLAUDE.md의 "코드 규칙"에 있다.
     compileOnly 'org.projectlombok:lombok'
