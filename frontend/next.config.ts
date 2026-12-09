@@ -2,6 +2,12 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
+  /*
+   * 빌드할 때 실행에 필요한 파일만 .next/standalone 폴더에 모은다. 배포용 이미지는 이 폴더를 담는다.
+   * 실행 중에 읽는 소스 파일(src/app/globals.css, src/content/about.md, 글꼴)도 Next.js가 찾아서 함께 넣는다.
+   * 코드에 경로를 풀어서 적어 둔 파일만 찾아낸다. 찾지 못하는 파일이 생기면 outputFileTracingIncludes에 적는다.
+   */
+  output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
   /*
