@@ -232,6 +232,24 @@ class AuthApiTest {
         assertThat(attacker.get("/api/auth/me").statusCode()).isEqualTo(401);
     }
 
+    @Test
+    void 같은_세션으로_로그인을_동시에_보내도_둘_다_로그인된다() throws Exception {
+        Browser browser = new Browser();
+        browser.fetchCsrfToken();
+
+        // 로그인 버튼을 빠르게 두 번 누른 경우다.
+        List<HttpResponse<String>> responses =
+                browser.postAtOnce("/api/auth/login", loginBody(ADMIN_EMAIL, PASSWORD), 2);
+
+        assertThat(responses).extracting(HttpResponse::statusCode).containsOnly(200);
+        // 브라우저에는 두 응답 가운데 하나의 쿠키만 남는다. 어느 쪽이 남아도 로그인된 상태여야 한다.
+        for (HttpResponse<String> response : responses) {
+            Browser after = new Browser();
+            after.rememberCookies(response);
+            assertThat(after.get("/api/auth/me").statusCode()).isEqualTo(200);
+        }
+    }
+
     // ---------- 로그아웃 ----------
 
     @Test
@@ -510,18 +528,20 @@ class AuthApiTest {
         }
 
         HttpResponse<String> post(String path, String body) throws Exception {
-            HttpRequest.Builder request = request(path)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body));
-            if (csrfToken != null) {
-                request.header(csrfHeaderName, csrfToken);
-            }
-            return send(request);
+            return send(postRequest(path, body));
         }
 
         /** 같은 쿠키로 같은 요청을 동시에 보낸다. 응답의 쿠키는 기억하지 않는다. */
         List<HttpResponse<String>> getAtOnce(String path, int count) throws Exception {
-            HttpRequest request = request(path).GET().build();
+            return sendAtOnce(request(path).GET().build(), count);
+        }
+
+        /** 같은 쿠키와 같은 CSRF 토큰으로 같은 요청을 동시에 보낸다. 응답의 쿠키는 기억하지 않는다. */
+        List<HttpResponse<String>> postAtOnce(String path, String body, int count) throws Exception {
+            return sendAtOnce(postRequest(path, body).build(), count);
+        }
+
+        private List<HttpResponse<String>> sendAtOnce(HttpRequest request, int count) throws Exception {
             List<CompletableFuture<HttpResponse<String>>> sending = new ArrayList<>();
             for (int i = 0; i < count; i++) {
                 sending.add(http.sendAsync(request, HttpResponse.BodyHandlers.ofString()));
@@ -531,6 +551,16 @@ class AuthApiTest {
                 responses.add(each.get());
             }
             return responses;
+        }
+
+        private HttpRequest.Builder postRequest(String path, String body) {
+            HttpRequest.Builder request = request(path)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body));
+            if (csrfToken != null) {
+                request.header(csrfHeaderName, csrfToken);
+            }
+            return request;
         }
 
         private HttpRequest.Builder request(String path) {
@@ -547,6 +577,12 @@ class AuthApiTest {
 
         private HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
             HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            rememberCookies(response);
+            return response;
+        }
+
+        /** 응답이 내려준 쿠키를 기억한다. */
+        void rememberCookies(HttpResponse<String> response) {
             for (String setCookie : response.headers().allValues("Set-Cookie")) {
                 String[] nameAndValue = setCookie.split(";", 2)[0].split("=", 2);
                 if (nameAndValue[1].isEmpty() || setCookie.contains("Max-Age=0")) {
@@ -558,7 +594,6 @@ class AuthApiTest {
                     sessionSetCookie = setCookie;
                 }
             }
-            return response;
         }
     }
 }

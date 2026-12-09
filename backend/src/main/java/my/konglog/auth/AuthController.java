@@ -2,7 +2,7 @@ package my.konglog.auth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -10,12 +10,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
-import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
+import org.springframework.security.web.authentication.session.SessionFixationProtectionStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
-import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,26 +31,28 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @RestController
 @RequestMapping("/api/auth")
+@RequiredArgsConstructor
 public class AuthController {
 
     private final AuthenticationManager authenticationManager;
 
-    /** 로그인에 성공한 직후 세션에 하는 일. 세션 번호를 새로 바꾸고, 로그인 전에 받은 CSRF 토큰을 버린다. */
-    private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
+    /**
+     * 로그인에 성공한 직후 세션에 하는 일. 로그인 전의 세션을 버리고 새 세션을 만든다. 로그인 전에 받은 CSRF 토큰도
+     * 예전 세션과 함께 없어진다.
+     *
+     * <p>로그인 전에 쓰던 세션 번호를 계속 쓰면, 그 번호를 미리 알고 있던 사람이 로그인된 세션을 쓸 수 있다.
+     *
+     * <p>세션은 그대로 두고 번호만 바꾸는 방법은 쓰지 않는다. 같은 세션으로 로그인 요청이 동시에 두 번 오면(로그인
+     * 버튼을 빠르게 두 번 누른 경우) 둘이 같은 세션에 로그인 정보를 넣으려다 하나가 500이 된다. 새 세션을 만들면
+     * 요청마다 자기 세션에 넣는다.
+     */
+    private final SessionAuthenticationStrategy sessionAuthenticationStrategy = newSessionOnLogin();
 
     /** 로그인한 사람의 정보를 세션에 저장한다. 다음 요청부터 Spring Security가 세션에서 읽는다. */
     private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
 
     /** CSRF 토큰을 두는 곳. 로그인에 성공하면 새 토큰을 만들어 여기에 넣는다. */
     private final CsrfTokenRepository csrfTokenRepository;
-
-    public AuthController(AuthenticationManager authenticationManager, CsrfTokenRepository csrfTokenRepository) {
-        this.authenticationManager = authenticationManager;
-        this.csrfTokenRepository = csrfTokenRepository;
-        this.sessionAuthenticationStrategy = new CompositeSessionAuthenticationStrategy(List.of(
-                // 로그인 전에 쓰던 세션 번호를 계속 쓰면, 그 번호를 미리 알고 있던 사람이 로그인된 세션을 쓸 수 있다.
-                new ChangeSessionIdAuthenticationStrategy(), new CsrfAuthenticationStrategy(csrfTokenRepository)));
-    }
 
     /**
      * 로그인. 성공하면 세션 쿠키를 내려준다.
@@ -68,8 +68,8 @@ public class AuthController {
         Authentication authentication = authenticate(login);
 
         sessionAuthenticationStrategy.onAuthentication(authentication, request, response);
-        // 새 CSRF 토큰을 여기서 바로 만들어 세션에 넣는다. 토큰이 없는 채로 두면, 로그인 직후 동시에 온 요청들이
-        // 저마다 토큰을 만들어 세션에 넣으려다 하나만 성공하고 나머지는 500이 된다.
+        // 새 세션에는 CSRF 토큰이 없다. 여기서 바로 만들어 넣는다. 토큰이 없는 채로 두면, 로그인 직후 동시에 온
+        // 요청들이 저마다 토큰을 만들어 세션에 넣으려다 하나만 성공하고 나머지는 500이 된다.
         csrfTokenRepository.saveToken(csrfTokenRepository.generateToken(request), request, response);
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
@@ -94,6 +94,13 @@ public class AuthController {
     @GetMapping("/csrf")
     public CsrfResponse csrf(CsrfToken csrfToken) {
         return new CsrfResponse(csrfToken.getHeaderName(), csrfToken.getToken());
+    }
+
+    private static SessionAuthenticationStrategy newSessionOnLogin() {
+        SessionFixationProtectionStrategy strategy = new SessionFixationProtectionStrategy();
+        // 로그인 전의 세션에 있던 값은 새 세션으로 옮기지 않는다.
+        strategy.setMigrateSessionAttributes(false);
+        return strategy;
     }
 
     private Authentication authenticate(LoginRequest login) {
