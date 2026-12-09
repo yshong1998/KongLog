@@ -31,7 +31,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev
 
-# 4단계: 실행에 필요한 것만 담는다. 소스 코드는 들어가지 않는다.
+# 4단계: 실행에 필요한 것만 담는다. 소스 코드는 아래에 적은 파일만 들어간다.
 FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
@@ -46,6 +46,13 @@ COPY --from=build /app/public ./public
 # Next.js가 실행 중에 캐시를 .next 아래에 쓰므로 실행 계정이 쓸 수 있게 한다.
 # 빌드할 때 쓴 캐시(.next/cache)는 실행에 필요 없어서 .dockerignore가 아니라 여기서 뺀다.
 COPY --from=build --chown=node:node --exclude=cache /app/.next ./.next
+# 실행 중에 프론트엔드가 직접 읽는 소스 파일. 빌드 결과(.next)에 들어 있지 않아서 따로 담는다.
+#   src/app/globals.css: 공유용 이미지를 그릴 때 색과 글자 크기를 읽는다.
+#   src/content: 소개 화면의 글(about.md).
+# 글꼴 파일(node_modules/@fontsource)은 위에서 복사한 node_modules에 들어 있다.
+# 프론트엔드가 실행 중에 읽는 파일이 늘면 여기에 더한다.
+COPY --from=build /app/src/app/globals.css ./src/app/globals.css
+COPY --from=build /app/src/content ./src/content
 
 # root가 아닌 계정으로 실행한다. node 계정은 기반 이미지에 들어 있다.
 USER node
