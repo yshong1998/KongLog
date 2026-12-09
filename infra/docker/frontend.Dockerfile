@@ -13,6 +13,8 @@ COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 
 # 2단계: 배포용으로 빌드한다. 백엔드가 떠 있지 않아도 된다.
+# 빌드하면 실행에 필요한 것만 .next/standalone 폴더에 모인다(frontend/next.config.ts의 output: "standalone").
+# 서버(server.js), 쓰는 패키지, 프론트엔드가 실행 중에 직접 읽는 소스 파일이 그 안에 들어 있다.
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -25,13 +27,7 @@ ARG NEXT_PUBLIC_SITE_URL
 # public 폴더가 없어도 마지막 단계의 복사가 실패하지 않게 빈 폴더를 만들어 둔다.
 RUN mkdir -p public && npm run build
 
-# 3단계: 실행에 필요한 패키지만 받는다. 타입 검사, 코드 검사 도구는 뺀다.
-FROM node:22-bookworm-slim AS prod-deps
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev
-
-# 4단계: 실행에 필요한 것만 담는다. 소스 코드는 아래에 적은 파일만 들어간다.
+# 3단계: 실행에 필요한 것만 담는다. 무엇이 필요한지는 Next.js가 빌드할 때 골랐다. 여기에는 파일 이름을 적지 않는다.
 FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
@@ -40,23 +36,17 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
 
-COPY --from=prod-deps /app/node_modules ./node_modules
-COPY --from=build /app/package.json /app/next.config.ts ./
+# standalone 폴더의 내용이 /app 바로 아래에 오게 복사한다. server.js가 자기 폴더를 기준으로 파일을 읽는다.
+COPY --from=build --exclude=.next /app/.next/standalone ./
+# Next.js가 실행 중에 캐시를 .next 아래에 쓰므로 이 폴더만 실행 계정이 쓸 수 있게 한다.
+COPY --from=build --chown=node:node /app/.next/standalone/.next ./.next
+# 브라우저가 받는 CSS와 JS, public 폴더는 standalone 폴더에 들어 있지 않아서 따로 복사한다.
+COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
-# Next.js가 실행 중에 캐시를 .next 아래에 쓰므로 실행 계정이 쓸 수 있게 한다.
-# 빌드할 때 쓴 캐시(.next/cache)는 실행에 필요 없어서 .dockerignore가 아니라 여기서 뺀다.
-COPY --from=build --chown=node:node --exclude=cache /app/.next ./.next
-# 실행 중에 프론트엔드가 직접 읽는 소스 파일. 빌드 결과(.next)에 들어 있지 않아서 따로 담는다.
-#   src/app/globals.css: 공유용 이미지를 그릴 때 색과 글자 크기를 읽는다.
-#   src/content: 소개 화면의 글(about.md).
-# 글꼴 파일(node_modules/@fontsource)은 위에서 복사한 node_modules에 들어 있다.
-# 프론트엔드가 실행 중에 읽는 파일이 늘면 여기에 더한다.
-COPY --from=build /app/src/app/globals.css ./src/app/globals.css
-COPY --from=build /app/src/content ./src/content
 
 # root가 아닌 계정으로 실행한다. node 계정은 기반 이미지에 들어 있다.
 USER node
 
 EXPOSE 3000
 # npm을 거치지 않고 바로 실행한다. 멈추라는 신호가 Next.js에 바로 전달된다.
-CMD ["node", "node_modules/next/dist/bin/next", "start"]
+CMD ["node", "server.js"]
