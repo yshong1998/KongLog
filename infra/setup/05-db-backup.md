@@ -442,14 +442,14 @@ Remove-Item "$HOME\Downloads\<파일 이름>"
 | `Unable to locate credentials` | `backup.env`에 키 두 줄이 비어 있습니다 |
 | `Could not connect to the endpoint URL`, 시간 초과 | 서버에서 밖으로 나가는 네트워크를 봅니다. `AWS_DEFAULT_REGION`이 `ap-southeast-2`인지도 봅니다 |
 
-`Backup check`의 "가장 새 백업 보기"에서 나오는 메시지입니다. 겪어 보고 적은 것이 아니라서 글자가 조금 다를 수 있습니다. AWS의 메시지가 나온 뒤에는 이어서 `백업이 하나도 없다`도 함께 나옵니다. AWS의 메시지를 먼저 봅니다.
+`Backup check`의 "가장 새 백업 보기"에서 나오는 메시지입니다. `NoSuchBucket`은 2026-12-09에 일부러 실패시켜 겪은 것이고, 나머지는 겪어 보고 적은 것이 아니라서 글자가 조금 다를 수 있습니다. AWS의 메시지가 나온 뒤에는 이어서 `백업이 하나도 없다`도 함께 나옵니다. AWS의 메시지를 먼저 봅니다.
 
 | 메시지 | 볼 곳 |
 | --- | --- |
 | `저장소의 Secrets에 값이 없다` | 6번의 "GitHub에 값 넣기"에서 세 개가 다 들어갔는지 `gh secret list`로 봅니다 |
 | `InvalidAccessKeyId`, `SignatureDoesNotMatch` | 키 두 값이 잘못 들어갔습니다. 6번에서 키를 새로 만들어 다시 넣습니다 |
 | `AccessDenied` ... `ListObjectsV2` | 6번의 "목록 보기만 허락하기"에서 버킷 이름을 봅니다. 서버용 키(3번)를 넣었을 때도 이렇게 나옵니다 |
-| `NoSuchBucket` | `BACKUP_BUCKET`의 이름이 틀렸습니다 |
+| `aws: [ERROR]: An error occurred (NoSuchBucket) when calling the ListObjectsV2 operation: The specified bucket does not exist` | `BACKUP_BUCKET`의 이름이 틀렸습니다. `gh secret set BACKUP_BUCKET`으로 다시 넣습니다 |
 
 AWS 콘솔에서 권한을 만들 때 나오는 메시지입니다.
 
@@ -516,6 +516,14 @@ GitHub의 키(목록 보기 전용)입니다.
 
 - 날짜가 다른 파일이 이틀 치 있습니다. 다만 타이머가 스스로 올린 것은 아직 하나입니다.
 - `Backup check`가 정해진 때에 스스로 도는 것은 아직 보지 못했습니다. 첫 예정이 2026-12-08 21:17 UTC였는데, 2026-12-09 01:14 UTC에 봤을 때 실행 기록에는 전날 손으로 돌린 것 하나뿐이었습니다. 워크플로의 상태는 `active`였습니다. 이유는 확인하지 못했습니다.
+- 실패 메일이 오는 것을 확인했습니다. 6번의 방법대로 `BACKUP_BUCKET`에 없는 이름을 넣고 `Backup check`를 손으로 돌렸습니다(01:40 UTC). 7초 만에 실패했고 기록에 아래 두 줄이 남았습니다. 메일이 왔다고 들었습니다. 맞는 이름으로 되돌린 뒤 다시 돌린 것(01:42 UTC)은 통과했고 `가장 새 백업: daily/konglog-20261209T005738Z.dump`, `크기: 8820바이트`, `백업이 제때 올라와 있다.`가 나왔습니다.
+
+  ```
+  aws: [ERROR]: An error occurred (NoSuchBucket) when calling the ListObjectsV2 operation: The specified bucket does not exist
+  ##[error]버킷의 daily/ 아래에 백업이 하나도 없다.
+  ```
+
+- 이 메일은 손으로 돌린 실행이 실패해서 온 것입니다. 정해진 때에 돈 실행이 실패했을 때의 메일은 아직 받아 보지 못했습니다.
 - AWS 결제 화면의 이번 달 금액은 0달러로 나왔습니다.
 - 30일 뒤에 지우는 규칙이 실제로 지우는지는 2027-01-07 뒤에야 볼 수 있습니다.
 
