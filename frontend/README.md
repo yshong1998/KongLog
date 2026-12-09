@@ -12,6 +12,30 @@ npm run dev
 
 http://localhost:3000 에서 확인합니다. 백엔드(8080 포트)가 떠 있으면 홈에 최근 글과 태그가 보이고, 꺼져 있으면 "글을 불러오지 못했어요"가 보입니다.
 
+## 배포용 빌드를 띄워 보기
+
+```bash
+npm run build
+npm run start
+```
+
+- `npm run build`는 실행에 필요한 파일만 `.next/standalone` 폴더에 모읍니다(`next.config.ts`의 `output: "standalone"`). 배포용 이미지도 이 폴더로 만듭니다.
+- `npm run start`는 `.next/static`(브라우저가 받는 CSS와 JS)을 그 폴더로 복사한 뒤 `node .next/standalone/server.js`를 실행합니다. 이 설정에서는 `next start`를 쓰지 않습니다. Next.js가 되지 않는다고 경고합니다.
+- 이 서버는 `.env.local`을 읽지 않습니다. 값을 바꾸려면 환경 변수로 직접 줍니다. 주지 않으면 포트는 3000이고 백엔드 주소는 `http://localhost:8080`입니다.
+
+  ```bash
+  # bash
+  PORT=3100 API_BASE_URL=http://localhost:8080 npm run start
+  ```
+
+  ```powershell
+  # PowerShell
+  $env:PORT = "3100"; npm run start
+  ```
+
+- 실행 중에 직접 읽는 파일(`src/app/globals.css`, `src/content/about.md`, 글꼴)은 Next.js가 빌드할 때 찾아서 `.next/standalone`에 함께 넣습니다. 코드에 경로를 풀어서 적은 파일만 찾아냅니다. 그런 파일을 새로 만들면 빌드한 뒤 `.next/standalone` 안에 들어 있는지 확인하고, 없으면 `next.config.ts`의 `outputFileTracingIncludes`에 적습니다.
+- `public` 폴더는 아직 없습니다. 만들게 되면 `.next/standalone/public`으로도 복사해야 합니다. `npm run start`와 배포용 이미지를 함께 고칩니다.
+
 ## 환경 변수
 
 | 이름 | 읽는 때 | 기본값 | 설명 |
@@ -20,6 +44,8 @@ http://localhost:3000 에서 확인합니다. 백엔드(8080 포트)가 떠 있�
 | `NEXT_PUBLIC_SITE_URL` | 빌드할 때 | `http://localhost:3000` | 사이트 주소. canonical 주소, 사이트맵, 공유용 이미지 주소에 들어갑니다. 끝에 슬래시를 붙이지 않습니다 |
 
 `NEXT_PUBLIC_SITE_URL`은 빌드할 때 코드에 들어갑니다. 빌드한 뒤에 값을 바꿔도 반영되지 않습니다.
+
+`.env.local`은 `npm run dev`와 `npm run build`가 읽습니다. `npm run start`는 읽지 않습니다.
 
 ## 검색 노출
 
@@ -40,6 +66,7 @@ http://localhost:3000 에서 확인합니다. 백엔드(8080 포트)가 떠 있�
 | --- | --- |
 | `npm run dev` | 개발 서버 |
 | `npm run build` | 배포용 빌드 |
+| `npm run start` | 배포용으로 빌드한 것을 띄우기. 먼저 `npm run build`를 돌립니다 |
 | `npm run lint` | 코드 검사 |
 | `npm run typecheck` | 타입 검사 |
 
