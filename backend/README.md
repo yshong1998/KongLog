@@ -117,6 +117,50 @@ curl -c cookies.txt -b cookies.txt -X POST -H "X-CSRF-TOKEN: <새 토큰>" http:
 - 3번까지 한 뒤 서버를 껐다 켜고 3번을 다시 해도 로그인이 유지됩니다. 세션을 DB에 저장하기 때문입니다.
 - 14일 동안 요청이 없으면 로그인이 끝납니다. 요청이 올 때마다 다시 14일로 늘어납니다.
 
+## 관리자 글 API 확인하기
+
+관리자가 글을 쓰고, 고치고, 게시하고, 지우는 API입니다. 주소는 모두 `/api/admin/`으로 시작하고 관리자만 부를 수 있습니다. 위 "로그인 확인하기"의 2번까지 한 뒤, 토큰을 다시 받아(1번) 아래 명령의 `<토큰>` 자리에 넣습니다.
+
+```bash
+# 1. 초안 만들기. 제목만 있으면 됩니다. 응답의 id와 version을 아래에서 씁니다.
+curl -b cookies.txt -H "X-CSRF-TOKEN: <토큰>" -H "Content-Type: application/json"   -d '{"title":"첫 글"}' http://localhost:8080/api/admin/posts
+
+# 2. 고치기. 다섯 칸을 모두 보내고, 읽을 때 받은 version을 함께 넣습니다.
+curl -b cookies.txt -X PUT -H "X-CSRF-TOKEN: <토큰>" -H "Content-Type: application/json"   -d '{"title":"첫 글","slug":"first-post","summary":"요약","content":"# 본문","tags":["Spring"],"version":0}' http://localhost:8080/api/admin/posts/<id>
+
+# 3. 게시. http://localhost:8080/api/posts 에 나옵니다.
+curl -b cookies.txt -X POST -H "X-CSRF-TOKEN: <토큰>" http://localhost:8080/api/admin/posts/<id>/publish
+
+# 4. 게시 취소. /api/posts 에서 사라집니다.
+curl -b cookies.txt -X POST -H "X-CSRF-TOKEN: <토큰>" http://localhost:8080/api/admin/posts/<id>/unpublish
+
+# 5. 목록(초안 포함)과 글 한 편
+curl -b cookies.txt http://localhost:8080/api/admin/posts
+curl -b cookies.txt http://localhost:8080/api/admin/posts/<id>
+
+# 6. 삭제
+curl -b cookies.txt -X DELETE -H "X-CSRF-TOKEN: <토큰>" http://localhost:8080/api/admin/posts/<id>
+```
+
+| 방법과 주소 | 하는 일 |
+| --- | --- |
+| `GET /api/admin/posts` | 초안을 포함한 글 목록. 마지막 수정 시각 최신순. `?status=DRAFT` 또는 `?status=PUBLISHED`로 거릅니다 |
+| `POST /api/admin/posts` | 새 글을 초안으로 만들기 |
+| `GET /api/admin/posts/{id}` | 글 한 편 |
+| `PUT /api/admin/posts/{id}` | 제목, 슬러그, 요약, 본문, 태그를 통째로 바꾸기 |
+| `POST /api/admin/posts/{id}/publish` | 게시 |
+| `POST /api/admin/posts/{id}/unpublish` | 게시 취소 |
+| `DELETE /api/admin/posts/{id}` | 삭제 |
+| `GET /api/admin/tags` | 전체 태그 이름. 초안에만 붙은 태그도 나옵니다 |
+
+- 초안은 제목만 있으면 저장됩니다. 게시하려면 제목, 슬러그, 요약, 본문이 모두 있어야 합니다.
+- 슬러그(글 주소에 쓰는 이름)는 영문 소문자, 숫자, 하이픈만 씁니다. 하이픈은 낱말 사이에 하나씩만 씁니다. 예: `first-post`
+- 발행일은 처음 게시할 때 정해집니다. 게시를 취소했다가 다시 게시해도 처음 날짜를 유지합니다.
+- 수정일(독자에게 보이는 날짜)은 한 번이라도 게시한 글의 본문을 고쳤을 때 기록됩니다.
+- 버전(`version`)은 글이 바뀔 때마다 달라지는 숫자입니다. 2번을 같은 `version`으로 한 번 더 보내면 409입니다. 글을 읽은 뒤에 다른 곳에서 글이 바뀌었다는 뜻입니다. 그래도 저장하려면 주소 끝에 `?overwrite=true`를 붙입니다.
+- 오류 응답에는 종류를 알려 주는 `code`가 있습니다: `INVALID_INPUT`(400), `MISSING_FOR_PUBLISH`(400), `POST_NOT_FOUND`(404), `SLUG_DUPLICATED`(409), `VERSION_CONFLICT`(409).
+- 로그인하지 않고 부르면 401, 관리자가 아니면 403입니다.
+
 ## 명령
 
 | 명령 | 하는 일 |
@@ -131,7 +175,7 @@ curl -c cookies.txt -b cookies.txt -X POST -H "X-CSRF-TOKEN: <새 토큰>" http:
 
 - `src/main/java/my/konglog`: 코드. 기능별로 폴더를 나눕니다 (`post`, `tag`, `member`, `auth`, `ping`)
 - `src/main/resources/application.yaml`: 설정
-- `src/main/resources/db/migration`: 테이블 변경 파일. `V6__add_comment.sql`처럼 번호를 올려 추가하고, 한번 적용된 파일은 고치지 않습니다
+- `src/main/resources/db/migration`: 테이블 변경 파일. `V7__add_comment.sql`처럼 번호를 올려 추가하고, 한번 적용된 파일은 고치지 않습니다
 
 ## 설정값
 
