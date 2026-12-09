@@ -54,6 +54,9 @@ tasks.named('test') {
     // 테스트에서 값을 true로 정해 버리지 않고 변수를 빼는 이유는, 변수가 없을 때의 기본값(application.yaml)이
     // 켜짐인지를 테스트가 확인해야 해서다. 배포 환경은 이 변수를 넣지 않고 기본값을 쓴다.
     environment.remove('SESSION_COOKIE_SECURE')
+    // 터미널에 정해 둔 초안 API 토큰도 테스트에 들어오지 않게 한다.
+    // "토큰이 없으면 초안 API의 모든 요청을 거부한다"는 테스트가 변수가 없을 때의 기본값을 확인한다.
+    environment.remove('DRAFT_API_TOKEN')
 }
 
 tasks.named('bootRun') {

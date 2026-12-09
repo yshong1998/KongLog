@@ -41,6 +41,10 @@ konglog:
     # 값이 있으면 목록에 없는 다른 주소에서 온 요청은 403이다.
     # ./gradlew bootRun의 기본값은 build.gradle에 있다.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  draft-api:
+    # 초안 API(/api/drafts)를 부를 때 요청 헤더에 넣는 토큰. 비밀값이라 환경 변수로만 받는다.
+    # 기본값은 비어 있다. 그때는 초안 API의 모든 요청을 401로 거부한다. 32자보다 짧은 값도 쓰지 않고 거부한다.
+    token: ${DRAFT_API_TOKEN:}
 
 management:
   endpoints:
