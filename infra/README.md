@@ -65,8 +65,19 @@ docker build -f infra/docker/frontend.Dockerfile -t konglog-frontend:local front
 ```
 
 - 백엔드가 떠 있지 않아도 만들어집니다. 글 데이터는 이미지를 만들 때가 아니라 화면을 요청받을 때 가져옵니다.
-- 최종 이미지에는 빌드 결과와 실행에 필요한 패키지가 들어갑니다. `.env` 파일은 들어가지 않습니다.
-- 소스 코드는 프론트엔드가 실행 중에 직접 읽는 파일만 들어갑니다. 지금은 `src/app/globals.css`(공유용 이미지를 그릴 때 색과 글자 크기를 읽습니다)와 `src/content/`(소개 화면의 글)입니다. 읽는 파일이 늘면 `frontend.Dockerfile`의 마지막 단계에 더합니다.
+- 최종 이미지에는 Next.js가 빌드할 때 모아 준 `.next/standalone` 폴더와 브라우저가 받는 CSS, JS(`.next/static`)가 들어갑니다. `.env` 파일은 들어가지 않습니다.
+- `.next/standalone`에는 서버(`server.js`), 쓰는 패키지, 프론트엔드가 실행 중에 직접 읽는 소스 파일(`src/app/globals.css`, `src/content/about.md`, 글꼴)이 들어 있습니다. 무엇을 넣을지는 Next.js가 코드를 보고 고릅니다(`frontend/next.config.ts`의 `output: "standalone"`). `frontend.Dockerfile`에는 파일 이름을 적지 않습니다.
+- 실행은 `next start`가 아니라 `node server.js`로 합니다.
+- `public` 폴더는 프론트엔드에 아직 없습니다. 생기면 Dockerfile을 고치지 않아도 이미지에 들어갑니다.
+
+실행 중에 읽는 파일이 이미지에 들어 있는지는 이렇게 봅니다.
+
+```bash
+docker run --rm --entrypoint sh konglog-frontend:local -c "find /app/src -type f"
+```
+
+- 있어야 할 파일이 없으면 Dockerfile이 아니라 `frontend/next.config.ts`의 `outputFileTracingIncludes`에 적어야 합니다. 프론트엔드 세션에 요청합니다.
+- 파일이 빠져도 이미지는 만들어지고, 띄운 뒤 그 파일을 읽는 화면에서만 오류가 납니다. 풀 리퀘스트의 검사는 이미지가 만들어지는지만 봅니다.
 
 사이트 주소는 만들 때 넣습니다. 띄울 때 넣는 값이 아닙니다.
 
