@@ -63,8 +63,9 @@ docker compose -f infra/local/compose.yaml exec -T db psql -U konglog -d konglog
 
 - 해시는 2번으로 접속한 화면 안에서 붙여 넣습니다. 터미널 명령 줄에 직접 쓰면 `$` 뒤의 글자를 터미널이 다른 값으로 바꿉니다.
 - 비밀번호 원문은 어디에도 적지 않습니다. 저장소, 이슈, 문서에 넣지 않습니다.
-- 비밀번호를 바꿀 때는 1번을 다시 하고 `update member set password_hash = '{bcrypt}...' where lower(email) = lower('내 이메일');`을 실행합니다.
 - 이메일은 대소문자를 구분하지 않습니다. 대소문자만 다른 이메일로는 계정을 하나 더 만들 수 없습니다.
+- 이메일에 앞뒤 공백, 탭, 줄바꿈이 섞여 있으면 DB가 받지 않습니다. 그런 이메일로는 로그인할 수 없기 때문입니다.
+- 비밀번호를 바꿀 때는 1번을 다시 하고 `update member set password_hash = '{bcrypt}...' where lower(email) = lower('내 이메일');`을 실행합니다.
 - 관리자 여부(`is_admin`)를 DB에서 바꿔도 이미 로그인한 세션에는 반영되지 않습니다. 다시 로그인해야 합니다.
 
 ## 로그인 확인하기
@@ -103,7 +104,7 @@ curl -c cookies.txt -b cookies.txt -X POST -H "X-CSRF-TOKEN: <새 토큰>" http:
 
 - `src/main/java/my/konglog`: 코드. 기능별로 폴더를 나눕니다 (`post`, `tag`, `member`, `auth`, `ping`)
 - `src/main/resources/application.yaml`: 설정
-- `src/main/resources/db/migration`: 테이블 변경 파일. `V5__add_comment.sql`처럼 번호를 올려 추가하고, 한번 적용된 파일은 고치지 않습니다
+- `src/main/resources/db/migration`: 테이블 변경 파일. `V6__add_comment.sql`처럼 번호를 올려 추가하고, 한번 적용된 파일은 고치지 않습니다
 
 ## 설정값
 
