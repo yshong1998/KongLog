@@ -1,6 +1,8 @@
 # 프론트엔드(Next.js) 이미지. 저장소 루트에서 만든다. 마지막 인자 frontend가 빌드 대상 폴더다.
 #   docker build -f infra/docker/frontend.Dockerfile -t konglog-frontend:local frontend
 # 백엔드 주소는 만들 때가 아니라 띄울 때 환경 변수 API_BASE_URL로 정한다. 방법은 infra/README.md에 있다.
+# 사이트 주소는 만들 때 정한다. 배포용 이미지는 --build-arg를 붙여 만든다. 붙이지 않으면 http://localhost:3000이 들어간다.
+#   docker build -f infra/docker/frontend.Dockerfile --build-arg NEXT_PUBLIC_SITE_URL=https://konglog.my -t konglog-frontend:local frontend
 # 이미지에 넣지 않을 파일은 옆의 frontend.Dockerfile.dockerignore에 적는다.
 
 # 1단계: 빌드에 필요한 패키지를 모두 받는다(개발용 포함).
@@ -16,6 +18,10 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# 사이트 주소. 사이트맵, robots.txt, 공유용 주소에 들어간다. 빌드할 때 코드에 굳어서, 띄울 때 넣으면 반영되지 않는다.
+# 넘기지 않으면 프론트엔드가 http://localhost:3000을 쓴다. 풀 리퀘스트의 검사와 내 컴퓨터에서는 넘기지 않아도 된다.
+# ARG로 받은 값은 이 단계의 RUN에 환경 변수로 전달된다. 최종 이미지의 환경 변수에는 남지 않는다.
+ARG NEXT_PUBLIC_SITE_URL
 # public 폴더가 없어도 마지막 단계의 복사가 실패하지 않게 빈 폴더를 만들어 둔다.
 RUN mkdir -p public && npm run build
 
