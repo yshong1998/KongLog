@@ -65,4 +65,6 @@ tasks.named('bootRun') {
     systemProperty 'konglog.cors.allowed-origins', System.getenv('CORS_ALLOWED_ORIGINS') ?: 'http://localhost:3000'
     // 로컬은 HTTP라서 "HTTPS에서만 보내는 쿠키"로는 로그인이 유지되지 않는다. 그래서 여기서만 끈다.
     systemProperty 'server.servlet.session.cookie.secure', System.getenv('SESSION_COOKIE_SECURE') ?: 'false'
+    // API 문서를 브라우저로 보는 화면(/api/docs/ui)은 로컬에서만 켠다. 기본값은 꺼짐이다(application.yaml).
+    systemProperty 'springdoc.swagger-ui.enabled', 'true'
 }
