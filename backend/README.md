@@ -161,6 +161,68 @@ curl -b cookies.txt -X DELETE -H "X-CSRF-TOKEN: <토큰>" http://localhost:8080/
 - 오류 응답에는 종류를 알려 주는 `code`가 있습니다: `INVALID_INPUT`(400), `MISSING_FOR_PUBLISH`(400), `POST_NOT_FOUND`(404), `SLUG_DUPLICATED`(409), `VERSION_CONFLICT`(409).
 - 로그인하지 않고 부르면 401, 관리자가 아니면 403입니다.
 
+## 초안 API 확인하기
+
+개발 작업을 하던 AI가 글을 초안으로 올리고 다듬는 API입니다. 주소는 `/api/drafts`로 시작하고, 요청 헤더에 넣은 토큰으로만 부를 수 있습니다. 쿠키와 CSRF 토큰은 쓰지 않습니다.
+
+토큰은 서버 설정값(환경 변수 `DRAFT_API_TOKEN`)에 하나만 둡니다. 토큰을 만들어 서버를 띄울 때 넣습니다.
+
+```bash
+# 토큰 만들기. 64자가 나옵니다.
+openssl rand -hex 32
+
+# 토큰을 넣어 서버 실행
+DRAFT_API_TOKEN=<토큰> ./gradlew bootRun
+```
+
+```bash
+# 1. 초안 만들기. 제목만 있으면 됩니다. 응답의 id를 아래에서 씁니다.
+curl -H "Authorization: Bearer <토큰>" -H "Content-Type: application/json"   -d '{"title":"first draft"}' http://localhost:8080/api/drafts
+
+# 2. 목록과 한 편
+curl -H "Authorization: Bearer <토큰>" http://localhost:8080/api/drafts
+curl -H "Authorization: Bearer <토큰>" http://localhost:8080/api/drafts/<id>
+
+# 3. 고치기. 다섯 칸을 모두 보냅니다. 보내지 않은 칸은 비워집니다.
+curl -X PUT -H "Authorization: Bearer <토큰>" -H "Content-Type: application/json"   -d '{"title":"first draft","slug":"first-draft","summary":"summary","content":"# body","tags":["Spring"]}' http://localhost:8080/api/drafts/<id>
+
+# 4. 토큰 없이 부르면 401입니다.
+curl -i http://localhost:8080/api/drafts
+```
+
+| 방법과 주소 | 하는 일 |
+| --- | --- |
+| `GET /api/drafts` | 초안 목록. 초안 상태인 글만, 마지막 수정 시각 최신순. 요약과 본문은 없습니다 |
+| `POST /api/drafts` | 새 글을 초안으로 만들기 |
+| `GET /api/drafts/{id}` | 초안 한 편 |
+| `PUT /api/drafts/{id}` | 제목, 슬러그, 요약, 본문, 태그를 통째로 바꾸기 |
+
+- 토큰이 없거나 틀리면 401입니다. `DRAFT_API_TOKEN`을 넣지 않고 서버를 띄우면 초안 API의 모든 요청이 401입니다. 토큰이 32자보다 짧아도 쓰지 않고 모든 요청이 401입니다. 그때는 서버를 띄울 때 로그에 이유가 한 줄 나옵니다.
+- 초안 상태인 글만 다룹니다. 관리자 글 API로 게시한 글은 이 API에서 없는 글과 같습니다. 조회와 수정이 404이고 `code`는 `DRAFT_NOT_FOUND`입니다. 게시를 취소하면 다시 다룰 수 있습니다.
+- 게시하거나 지우는 주소는 없습니다. 요청에 `status` 같은 칸을 넣어도 읽지 않습니다. 검토하지 않은 글이 공개되는 일을 막기 위해서입니다. 게시와 삭제는 관리자 글 API로 합니다.
+- 이 API로 만든 글은 게시하기 전까지 `/api/posts`에 나오지 않습니다.
+- 수정할 때 버전을 확인하지 않습니다. 대신 바뀐 것이 있으면 글의 버전이 달라집니다. 에디터가 그 글을 열어 두고 있었다면 저장할 때 409(`VERSION_CONFLICT`)를 받습니다.
+- 제목, 슬러그, 요약, 본문, 태그 이름의 규칙은 관리자 글 API와 같습니다.
+- 오류 응답의 `code`: `INVALID_INPUT`(400), `DRAFT_NOT_FOUND`(404), `SLUG_DUPLICATED`(409).
+- 이 토큰으로 관리자 주소(`/api/admin/`)는 부를 수 없습니다. 401입니다. 반대로 관리자로 로그인한 쿠키만으로 초안 API를 부를 수도 없습니다.
+- 요청 본문은 UTF-8이어야 합니다. Windows의 Git Bash에서 `-d` 뒤에 한글을 직접 쓰면 다른 글자 방식으로 보내져 400(`JSON parse error: Invalid UTF-8`)이 납니다. 한글이 든 본문은 UTF-8 파일에 담아 `--data-binary @파일`로 보냅니다.
+- 토큰은 저장소, 이슈, 문서에 적지 않습니다. 토큰을 바꾸려면 환경 변수의 값을 바꾸고 서버를 다시 띄웁니다. 예전 토큰은 그때부터 쓸 수 없습니다.
+
+## API 문서
+
+초안 API의 주소, 인증 방법, 요청과 응답의 모양과 예시가 담긴 문서입니다. springdoc-openapi가 코드를 읽어 자동으로 만듭니다. AI가 이 문서만 보고 초안 API를 부를 수 있게 하는 것이 목적입니다.
+
+| 주소 | 내용 |
+| --- | --- |
+| http://localhost:8080/api/docs | 문서(OpenAPI 형식의 JSON). 로그인도 토큰도 없이 볼 수 있습니다 |
+| http://localhost:8080/api/docs/ui | 문서를 브라우저로 보는 화면(Swagger UI). `./gradlew bootRun`에서만 켜집니다 |
+
+- 문서에는 초안 API만 나옵니다. 관리자 API, 로그인 API, 독자용 API는 넣지 않았습니다.
+- 화면에서 직접 불러 보려면 오른쪽 위 "Authorize"에 토큰을 넣습니다.
+- 배포 환경에서는 문서(JSON)만 열려 있고 화면은 꺼져 있습니다. 화면은 관리자 로그인 쿠키와 같은 주소에서 돌아서, 화면에 취약점이 생기면 관리자 로그인이 악용될 수 있기 때문입니다. 화면은 `springdoc.swagger-ui.enabled` 설정으로 켜고 끕니다. 기본값은 꺼짐이고 `./gradlew bootRun`이 켭니다.
+- 문서의 설명 글은 `DraftController`와 `DraftRequest`, `DraftResponse` 등에 붙인 설명(`@Operation`, `@Schema`)에서 나옵니다. API를 바꾸면 그 설명도 함께 고칩니다.
+- 서버를 띄울 때 `SpringDoc /api/docs endpoint is enabled by default`라는 경고가 한 줄 나옵니다. 문서(JSON)를 열어 두기로 정한 것이라 그대로 둡니다.
+
 ## 명령
 
 | 명령 | 하는 일 |
@@ -186,6 +248,7 @@ curl -b cookies.txt -X DELETE -H "X-CSRF-TOKEN: <토큰>" http://localhost:8080/
 | `DB_PASSWORD` | `konglog` | DB 비밀번호. 기본값은 로컬 전용입니다 |
 | `CORS_ALLOWED_ORIGINS` | 없음 (`./gradlew bootRun`에서는 `http://localhost:3000`) | 다른 주소의 화면이 브라우저에서 이 API를 부르도록 허락할 주소. 쉼표로 여러 개를 넣습니다. 비어 있어도 요청을 막지 않습니다. 아래 "`CORS_ALLOWED_ORIGINS`가 하는 일"에 자세히 적었습니다 |
 | `SESSION_COOKIE_SECURE` | `true` (`./gradlew bootRun`에서는 `false`) | 세션 쿠키를 HTTPS에서만 보낼지. 배포 환경은 HTTPS라서 기본값을 그대로 씁니다. 로컬은 HTTP라서 끕니다 |
+| `DRAFT_API_TOKEN` | 없음 | 초안 API(`/api/drafts`)를 부를 때 요청 헤더에 넣는 토큰. 비밀값입니다. 32자 이상이어야 합니다. 없거나 짧으면 초안 API의 모든 요청이 401입니다. 위 "초안 API 확인하기"에 만드는 방법이 있습니다 |
 
 관리자 계정과 비밀번호는 환경 변수로 받지 않습니다. 위의 "관리자 계정 만들기"대로 DB에 넣습니다.
 

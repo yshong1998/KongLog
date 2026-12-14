@@ -58,6 +58,21 @@ public class PostApiException extends RuntimeException {
         return new PostApiException(HttpStatus.NOT_FOUND, "POST_NOT_FOUND", "글을 찾을 수 없다", null, null, null);
     }
 
+    /**
+     * 초안 API가 다룰 수 있는 글이 아니다. 없는 글이거나 게시된 글이다.
+     *
+     * <p>둘을 같은 응답으로 알린다. 초안 API에서는 게시된 글이 없는 글과 같다.
+     */
+    public static PostApiException draftNotFound() {
+        return new PostApiException(
+                HttpStatus.NOT_FOUND,
+                "DRAFT_NOT_FOUND",
+                "초안을 찾을 수 없다. 없는 글이거나 게시된 글이다. 게시된 글은 초안 API로 읽거나 고칠 수 없다",
+                null,
+                null,
+                null);
+    }
+
     /** 다른 글이 같은 슬러그를 쓰고 있다. */
     public static PostApiException slugDuplicated() {
         return new PostApiException(
