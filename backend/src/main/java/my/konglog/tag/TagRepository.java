@@ -22,6 +22,20 @@ public interface TagRepository extends JpaRepository<Tag, Long> {
     List<TagResponse> findWithPublishedPostCount();
 
     /**
+     * 모든 태그와, 태그마다 붙은 글 수를 읽는다. 초안도 센다.
+     *
+     * <p>태그에서 출발해 태그마다 글을 센다. 그래서 어느 글에도 붙지 않은 태그도 0으로 나온다.
+     * 순서는 정하지 않는다. 정렬은 부르는 쪽에서 한다.
+     */
+    @Query("""
+            select new my.konglog.tag.AdminTagResponse(
+                t.name,
+                (select count(p) from Post p join p.tags pt where pt = t))
+            from Tag t
+            """)
+    List<AdminTagResponse> findAllWithPostCount();
+
+    /**
      * 이름이 같은 태그를 찾는다. 대소문자는 구분하지 않는다.
      *
      * <p>소문자로 바꾸는 일은 DB의 lower()가 한다. 태그가 겹치는지 지키는 색인(uq_tag_name_lower)과 같은 기준이다.

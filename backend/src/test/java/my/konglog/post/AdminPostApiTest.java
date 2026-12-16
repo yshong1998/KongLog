@@ -217,7 +217,8 @@ class AdminPostApiTest {
                 // 표기는 처음 만든 것을 유지한다
                 .andExpect(jsonPath("$.tags", contains("GitHub Actions", "Spring")));
 
-        asAdmin(get("/api/admin/tags")).andExpect(jsonPath("$.tags", contains("GitHub Actions", "Spring")));
+        asAdmin(get("/api/admin/tags"))
+                .andExpect(jsonPath("$.tags[*].name", contains("GitHub Actions", "Spring")));
     }
 
     @Test
@@ -612,7 +613,7 @@ class AdminPostApiTest {
         asReader(get("/api/posts")).andExpect(jsonPath("$.posts", hasSize(0)));
         asReader(get("/api/posts/to-delete")).andExpect(status().isNotFound());
         // 글에 붙어 있던 태그는 남는다. 다음 글을 쓸 때 추천된다.
-        asAdmin(get("/api/admin/tags")).andExpect(jsonPath("$.tags", contains("Spring")));
+        asAdmin(get("/api/admin/tags")).andExpect(jsonPath("$.tags[*].name", contains("Spring")));
         // 지운 글의 슬러그는 다시 쓸 수 있다
         asAdmin(post("/api/admin/posts").content(json(fields("새 글", "to-delete", "", ""))))
                 .andExpect(status().isCreated());
@@ -647,9 +648,64 @@ class AdminPostApiTest {
 
         asAdmin(get("/api/admin/tags"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.tags", contains("GitHub Actions", "Kubernetes", "Spring")));
+                .andExpect(jsonPath("$.tags[*].name", contains("GitHub Actions", "Kubernetes", "Spring")));
         // 독자용 태그 목록에는 초안에만 붙은 태그가 없다
         asReader(get("/api/tags")).andExpect(jsonPath("$.tags[*].name", not(hasItem("Kubernetes"))));
+    }
+
+    @Test
+    void 전체_태그의_태그에는_이름과_글_수만_있다() throws Exception {
+        create(tagged("초안", "draft", "Spring"));
+
+        String response = contentOf(asAdmin(get("/api/admin/tags")).andExpect(status().isOk()));
+
+        Map<String, Object> tag = JsonPath.read(response, "$.tags[0]");
+        assertThat(tag).containsOnlyKeys("name", "postCount");
+        assertThat(tag).containsEntry("name", "Spring").containsEntry("postCount", 1);
+    }
+
+    @Test
+    void 전체_태그의_글_수에는_초안도_센다() throws Exception {
+        create(tagged("첫 초안", "draft-1", "Kubernetes", "Spring"));
+        create(tagged("둘째 초안", "draft-2", "Kubernetes"));
+        publish(create(tagged("게시 글", "published", "Spring", "React")));
+
+        // Kubernetes는 초안에만, React는 게시 글에만, Spring은 양쪽에 붙어 있다
+        asAdmin(get("/api/admin/tags"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tags[*].name", contains("Kubernetes", "React", "Spring")))
+                .andExpect(jsonPath("$.tags[*].postCount", contains(2, 1, 2)));
+        // 독자용 태그 목록은 지금처럼 게시 글만 센다
+        asReader(get("/api/tags"))
+                .andExpect(jsonPath("$.tags[*].name", contains("React", "Spring")))
+                .andExpect(jsonPath("$.tags[*].postCount", contains(1, 1)));
+    }
+
+    @Test
+    void 글을_지우면_전체_태그의_글_수가_줄고_붙은_글이_없으면_0이다() throws Exception {
+        long first = create(tagged("첫 글", "first", "Spring"));
+        long second = create(tagged("둘째 글", "second", "Spring"));
+
+        asAdmin(delete("/api/admin/posts/" + first)).andExpect(status().isNoContent());
+        asAdmin(get("/api/admin/tags"))
+                .andExpect(jsonPath("$.tags[*].name", contains("Spring")))
+                .andExpect(jsonPath("$.tags[*].postCount", contains(1)));
+
+        asAdmin(delete("/api/admin/posts/" + second)).andExpect(status().isNoContent());
+        asAdmin(get("/api/admin/tags"))
+                .andExpect(jsonPath("$.tags[*].name", contains("Spring")))
+                .andExpect(jsonPath("$.tags[*].postCount", contains(0)));
+    }
+
+    @Test
+    void 글에서_태그를_빼면_전체_태그의_글_수가_줄어든다() throws Exception {
+        long id = create(tagged("글", "post", "Spring", "JPA"));
+
+        update(id, tagged("글", "post", "JPA"), versionOf(id)).andExpect(status().isOk());
+
+        asAdmin(get("/api/admin/tags"))
+                .andExpect(jsonPath("$.tags[*].name", contains("JPA", "Spring")))
+                .andExpect(jsonPath("$.tags[*].postCount", contains(1, 0)));
     }
 
     @Test
@@ -884,6 +940,13 @@ class AdminPostApiTest {
     /** 글의 지금 버전을 읽는다. */
     private long versionOf(long id) throws Exception {
         return versionOf(contentOf(asAdmin(get("/api/admin/posts/" + id)).andExpect(status().isOk())));
+    }
+
+    /** 요약과 본문을 채우고 태그를 붙인 요청 본문. */
+    private static Map<String, Object> tagged(String title, String slug, String... tags) {
+        Map<String, Object> body = fields(title, slug, "요약", "본문");
+        body.put("tags", List.of(tags));
+        return body;
     }
 
     /** 제목, 슬러그, 요약, 본문이 든 요청 본문. 태그나 버전은 받은 Map에 더 넣는다. null인 칸은 넣지 않는다. */
