@@ -48,7 +48,7 @@
 | CloudFront의 정액 요금제(월 0달러인 "Free" 포함) | 안 됩니다 | 무료 플랜 계정은 고를 수 없다고 적혀 있습니다. 이름이 같은 "Free"라 헷갈리기 쉽습니다 |
 | CloudFront에 WAF 붙이기 | 안 됩니다 | 고른 지역 밖에 자원을 만드는 기능이라 쓸 수 없다고 적혀 있습니다 |
 
-문서로만 본 것입니다. 콘솔에서 실제로 되는지는 아래 순서를 해 보고 "한 기록"에 적습니다.
+앞의 두 줄은 콘솔에서 실제로 됐습니다("한 기록"). 뒤의 두 줄은 문서로만 봤습니다.
 
 ## 요금
 
@@ -125,30 +125,49 @@ AWS 콘솔에서 합니다. 이 문서의 메뉴 이름은 AWS 문서(영문)를
 
 ### 인증서 받기
 
-1. CloudFront에서 `konglog-images` 배포를 열고, "General" 탭의 "Alternate domain names"에서 "Add a domain"(또는 "Add domain")을 누릅니다.
-2. `images.konglog.my`를 넣고 "Next"를 누릅니다.
-3. 인증서(TLS certificate)가 없다고 나오면 "Create certificate"를 누릅니다. 지역은 콘솔이 알아서 미국 동부(`us-east-1`)로 합니다.
-4. CNAME의 이름과 값이 나옵니다. 이 화면을 닫지 않습니다.
-5. 다른 창에서 가비아의 DNS 설정을 열고 레코드를 추가합니다.
+1. 콘솔의 검색 칸에서 `Certificate Manager`를 찾아 들어갑니다.
+2. 오른쪽 위의 지역을 **미국 동부(버지니아 북부) `us-east-1`**로 바꿉니다. 버킷은 시드니에 있지만 CloudFront용 인증서는 이 지역에 있어야 합니다. 시드니에서 만들면 CloudFront의 목록에 나오지 않습니다.
+3. "인증서 요청"에서 "퍼블릭 인증서 요청"을 고르고 아래처럼 넣습니다.
+
+   | 항목 | 값 |
+   | --- | --- |
+   | 완전히 정규화된 도메인 이름 | `images.konglog.my` |
+   | 내보내기 허용 | 비활성화. 켜는 쪽은 유료이고 무료 플랜에서 쓸 수 없습니다 |
+   | 검증 방법 | DNS 검증 |
+   | 키 알고리즘 | RSA 2048 |
+
+4. 만든 인증서를 열면 "도메인" 부분에 CNAME 이름과 값이 나옵니다.
+5. 가비아의 DNS 설정에 레코드를 추가합니다.
 
    | 칸 | 넣을 값 |
    | --- | --- |
    | 타입 | CNAME |
-   | 호스트 | AWS가 준 이름에서 **끝의 `.konglog.my.`를 뺀 앞부분**. `_`로 시작하고 `.images`로 끝납니다 |
-   | 값 | AWS가 준 값 그대로. `.acm-validations.aws.`로 끝나고, 맨 끝의 점까지 넣습니다 |
+   | 호스트 | CNAME 이름에서 **끝의 `.konglog.my.`를 뺀 앞부분**. `_`로 시작하고 `.images`로 끝납니다 |
+   | 값 | CNAME 값 그대로. `.acm-validations.aws.`로 끝나고, 맨 끝의 점까지 넣습니다 |
    | TTL | 600 |
 
-6. 들어갔는지 내 컴퓨터에서 봅니다.
+6. 들어갔는지 내 컴퓨터에서 봅니다. `cloudfront.net` 주소가 아니라 `_`로 시작하는 이름을 넣습니다.
 
    ```bash
-   nslookup -type=CNAME <AWS가 준 이름> 8.8.8.8
+   nslookup -type=CNAME <CNAME 이름> 8.8.8.8
    ```
 
    `canonical name = ....acm-validations.aws`가 나오면 됩니다.
-7. CloudFront 화면으로 돌아가 "Validate certificate"를 누릅니다. 확인되면 "Next"를 누르고 "Add domains"를 누릅니다.
+7. 인증서의 상태가 "검증 대기 중"에서 "발급됨"으로 바뀔 때까지 기다립니다.
 
 - 호스트에 `konglog.my`까지 넣으면 `_....images.konglog.my.konglog.my`가 되어 확인되지 않습니다.
 - 72시간 안에 확인되지 않으면 인증서를 다시 신청해야 합니다.
+
+### 배포에 도메인과 인증서 붙이기
+
+CloudFront에서 `konglog-images` 배포를 열고 "일반" 탭의 설정에서 "편집"을 누릅니다. 두 칸을 채워 **한 번에** 저장합니다.
+
+| 칸 | 값 |
+| --- | --- |
+| 대체 도메인 이름 | `images.konglog.my` |
+| 사용자 정의 SSL 인증서 | 방금 발급된 인증서. 안 보이면 옆의 새로 고침을 누릅니다 |
+
+지원되는 HTTP 버전의 HTTP/3는 켜지 않아도 됩니다. "마지막 수정"이 "배포 중"에서 날짜로 바뀌면 끝난 것입니다.
 
 ### 도메인 잇기
 
@@ -208,11 +227,115 @@ curl -sI https://<이미지 버킷 이름>.s3.ap-southeast-2.amazonaws.com/test/
 
 적지 않은 것(받기, 목록 보기, 지우기, 다른 버킷)은 모두 거절됩니다. 백업용 사용자 `konglog-backup-upload`에 권한을 더하지 않고 따로 만듭니다.
 
-접속 키는 아직 만들지 않습니다. 값이 화면에 한 번만 나오는데, 서버에 넣을 환경 변수의 이름이 아직 정해지지 않았습니다.
+접속 키는 다음 순서에서 만듭니다. 값이 화면에 한 번만 나오므로 서버에 넣을 준비를 하고 만듭니다.
 
-## 5. 서버에 값 넣기
+## 5. 접속 키를 만들어 서버에 넣기
 
-아직 적지 못했습니다. 백엔드가 환경 변수의 이름을 정하면(이슈 #111) 접속 키를 만들고 서버의 `.env`에 넣는 순서, 그 키로 지우기와 다른 버킷에 올리기가 거절되는지 보는 순서를 여기에 적습니다.
+먼저 서버에 접속해 둡니다([2. Lightsail 서버](02-lightsail-server.md)의 "접속").
+
+### 접속 키 만들기
+
+1. IAM에서 `konglog-image-upload`의 "Security credentials"(보안 자격 증명) 탭을 열고 "Create access key"(액세스 키 만들기)를 누릅니다.
+2. 쓰는 곳은 "Other"(기타)를 고르고, 설명에 `konglog server images`를 넣습니다.
+3. 두 값이 나오면 화면을 그대로 둡니다. ".csv 파일"로 내려받지 않습니다.
+
+### 서버에 넣기
+
+아래 명령을 돌리면 이름을 하나씩 물어봅니다. 그때마다 값을 붙여 넣고 Enter를 누릅니다. 붙여 넣은 값은 화면에 보이지 않고 명령 기록에도 남지 않습니다.
+
+```bash
+cd ~/konglog
+sed -i '/^IMAGE_S3_/d' infra/server/.env
+printf '\n' >> infra/server/.env
+```
+
+```bash
+for n in IMAGE_S3_BUCKET IMAGE_S3_ACCESS_KEY IMAGE_S3_SECRET_KEY; do read -rsp "$n: " v; echo; printf '%s=%s\n' "$n" "${v//[[:space:]]/}" >> infra/server/.env; done; unset v
+```
+
+| 묻는 이름 | 넣을 값 |
+| --- | --- |
+| `IMAGE_S3_BUCKET` | 1번에서 만든 버킷 이름 |
+| `IMAGE_S3_ACCESS_KEY` | "Access key"(액세스 키) |
+| `IMAGE_S3_SECRET_KEY` | "Secret access key"(비밀 액세스 키) |
+
+- 둘째 덩어리는 **따로** 돌립니다. 뒤에 다른 명령을 이어 붙이면 그 명령이 값으로 들어갈 수 있습니다.
+- `>>`는 꼭 두 개입니다. 하나만 쓰면 DB 비밀번호까지 `.env`의 다른 값이 모두 지워집니다.
+
+모양이 맞게 들어갔는지 봅니다. `3`이 나오면 됩니다.
+
+```bash
+grep -cE '^IMAGE_S3_(BUCKET=[a-z0-9-]{3,63}|ACCESS_KEY=[A-Z0-9]{20}|SECRET_KEY=[A-Za-z0-9/+]{40})$' infra/server/.env
+```
+
+`3`이 아니면 "서버에 넣기"를 처음부터 다시 합니다. 맞으면 AWS의 키 화면을 닫습니다.
+
+### 키가 올리기만 되는지 보기
+
+서버의 `~/konglog`에서 통째로 붙여 넣습니다. AWS의 오류 메시지에는 계정 번호와 버킷 이름이 들어 있어서, 오류의 이름만 나오게 했습니다.
+
+```bash
+(
+  env_of() { sed -n "s/^$2=//p" "infra/server/$1"; }
+  export AWS_DEFAULT_REGION=ap-southeast-2
+  export AWS_ACCESS_KEY_ID="$(env_of .env IMAGE_S3_ACCESS_KEY)" AWS_SECRET_ACCESS_KEY="$(env_of .env IMAGE_S3_SECRET_KEY)"
+  export IMAGES="$(env_of .env IMAGE_S3_BUCKET)" BACKUP="$(env_of backup.env BACKUP_BUCKET)"
+  docker run --rm -e AWS_DEFAULT_REGION -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e IMAGES -e BACKUP \
+    --entrypoint sh amazon/aws-cli:2.43.3 -c '
+      try() { name=$1; shift; if out=$("$@" 2>&1); then echo "$name: 됨"; else echo "$name: $(echo "$out" | grep -oE "\([A-Za-z0-9]+\)" | head -1)"; fi; }
+      echo check > /tmp/f
+      try "이미지 버킷에 올리기" aws s3api put-object --bucket "$IMAGES" --key test/key-check.txt --body /tmp/f
+      try "이미지 지우기" aws s3api delete-object --bucket "$IMAGES" --key test/key-check.txt
+      try "이미지 받기" aws s3api get-object --bucket "$IMAGES" --key test/key-check.txt /tmp/g
+      try "이미지 목록 보기" aws s3api list-objects-v2 --bucket "$IMAGES"
+      try "백업 버킷에 올리기" aws s3api put-object --bucket "$BACKUP" --key test/key-check.txt --body /tmp/f
+    '
+)
+```
+
+이렇게 나와야 합니다.
+
+```
+이미지 버킷에 올리기: 됨
+이미지 지우기: (AccessDenied)
+이미지 받기: (AccessDenied)
+이미지 목록 보기: (AccessDenied)
+백업 버킷에 올리기: (AccessDenied)
+```
+
+### 백엔드에 적용하기
+
+- 이 변수를 처음 넣을 때(이슈 #110): 풀 리퀘스트를 합치면 배포가 백엔드를 다시 만들면서 적용됩니다.
+- 그 뒤에 넣거나 바꿀 때: 서버에서 아래를 돌립니다. 백엔드가 뜨는 동안(30초쯤) API가 답하지 않습니다.
+
+  ```bash
+  docker compose -f infra/server/compose.yaml up -d backend
+  ```
+
+백엔드가 값을 받았는지 봅니다. 네 줄 모두 `있음`이어야 합니다.
+
+```bash
+docker compose -f infra/server/compose.yaml exec -T backend sh -c 'for n in IMAGE_S3_BUCKET IMAGE_S3_REGION IMAGE_S3_ACCESS_KEY IMAGE_S3_SECRET_KEY; do [ -n "$(printenv $n)" ] && echo "$n: 있음" || echo "$n: 없음"; done'
+```
+
+확인이 다 끝나면 콘솔에서 이미지 버킷의 `test` 폴더를 지웁니다.
+
+## 키를 바꿀 때
+
+키가 샜거나 서버를 다시 만들었을 때 합니다.
+
+1. IAM에서 새 키를 만들어 5번대로 넣고 백엔드에 적용합니다.
+2. 업로드가 되는지 본 뒤 옛 키를 지웁니다("Deactivate" → "Delete"). 샌 키라면 먼저 "Deactivate"부터 합니다. 그동안 업로드만 안 되고, 이미 올린 이미지는 그대로 보입니다.
+
+## 걸리는 곳
+
+| 나온 것 | 볼 곳 |
+| --- | --- |
+| CloudFront 주소에서 `AccessDenied` | 파일이 S3에 없을 때도 이렇게 나옵니다. `test/hello.png`를 올렸는지, 이름이 `hello.png.png`가 아닌지 먼저 봅니다. 그다음 버킷 정책을 봅니다 |
+| `The certificate that is attached to your distribution doesn't cover the alternate domain name (CNAME) that you're trying to add.` | 대체 도메인 이름만 넣고 인증서를 고르지 않았거나, 인증서의 도메인이 `images.konglog.my`가 아닙니다. 지역 문제가 아닙니다 |
+| `https://images.konglog.my`에서 인증서 오류 | 배포에 도메인과 인증서를 아직 붙이지 않았거나 "배포 중"입니다 |
+| 업로드가 503(`IMAGE_STORAGE_NOT_CONFIGURED`) | 백엔드의 로그에 `이미지용 S3 설정값이 없다: [...]`로 빠진 이름이 나옵니다. 5번을 다시 합니다 |
+| 업로드가 502(`IMAGE_UPLOAD_FAILED`) | S3가 거절했거나 닿지 않았습니다. 키, 버킷 이름, 4번의 권한을 봅니다. 이유는 백엔드의 로그에 있습니다 |
 
 ## 한 기록
 
@@ -228,10 +351,36 @@ curl -sI https://<이미지 버킷 이름>.s3.ap-southeast-2.amazonaws.com/test/
 - 파일을 모아 두지 않고 흘려보내서 Caddy의 메모리는 거의 늘지 않았습니다.
 - 파일을 보내면 이름 같은 정보가 함께 붙어 요청은 파일보다 조금 큽니다. 10MB(10,485,760바이트) 파일의 요청은 10,485,971바이트였습니다.
 
+같은 날 1번부터 3번까지를 AWS 콘솔과 가비아에서 한 사람이 했고, 밖에서 확인했습니다.
+
+| 본 것 | 결과 |
+| --- | --- |
+| `https://images.konglog.my/test/hello.png` | `200`, `Content-Type: image/png` |
+| 응답한 곳 | 서울(`X-Amz-Cf-Pop: ICN57-P4`). 두 번째부터 `X-Cache: Hit from cloudfront`로, 시드니까지 가지 않습니다 |
+| `http://` | `301`로 `https://`에 넘깁니다 |
+| `https://images.konglog.my/`, 없는 이미지 | `403` |
+| 이 주소로 `PUT`, `DELETE` | `403` |
+| 인증서 | Amazon이 발급. `images.konglog.my`만 들어 있고 2027-07-02까지입니다 |
+| 블로그(`konglog.my`) | 그대로 `200` |
+
+- 무료 플랜 계정에서 CloudFront를 만들고, 미국 동부에 인증서를 만드는 것이 실제로 됐습니다.
+- 인증서를 붙이다가 "걸리는 곳"의 `doesn't cover` 오류가 났습니다. 지역이 틀린 줄 알고 버지니아 북부의 인증서를 지웠다가 같은 곳에 다시 만들었습니다. 처음 오류의 원인은 확인하지 못했습니다.
+
+환경 변수는 내 컴퓨터에서 서버용 구성을 다른 이름으로 띄워 확인했습니다. 백엔드는 이슈 #111의 브랜치(`3baf0a7`)로 만든 이미지입니다.
+
+| 무엇을 | 결과 |
+| --- | --- |
+| `.env`에 이름이 없을 때 | 네 컨테이너가 모두 뜹니다. 업로드는 503입니다 |
+| 5번의 명령으로 가짜 값을 넣었을 때 | 백엔드가 네 값을 받습니다. S3가 가짜 키를 거절해 업로드는 502입니다 |
+| 9.9MB, 10.9MB, 39MB 이미지 | 9.9MB는 S3에 보내는 데까지 가고, 나머지 둘은 413입니다. Caddy가 먼저 막지 않습니다 |
+| 컨테이너의 로그에 키가 남는지 | 0줄 |
+| 메모리 | 백엔드 417.6MiB(상한 640MiB), Caddy 17.3MiB |
+
 확인하지 못한 것입니다.
 
-- 1번부터 4번까지의 콘솔 순서. 아직 하지 않았습니다.
-- 서버에서 10MB 파일을 실제로 올리는 것. 업로드 API(이슈 #111)가 배포된 뒤에 볼 수 있습니다.
+- S3 주소로는 열리지 않는 것(3번 확인의 넷째 줄).
+- 진짜 키로 하는 5번. 서버에서 합니다.
+- 서버에서 이미지를 실제로 올리는 것. 업로드 API(이슈 #111)가 배포된 뒤에 볼 수 있습니다.
 
 ## 참고한 문서
 
