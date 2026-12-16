@@ -1,7 +1,8 @@
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
 import type { ReactNode } from "react";
 import { getPost, type Post } from "@/lib/api";
 import { renderMarkdown, type Heading } from "@/lib/markdown";
+import { POST_CACHE_TAG } from "@/lib/post-cache";
 
 export type LoadedPost = {
   post: Omit<Post, "content">;
@@ -11,11 +12,13 @@ export type LoadedPost = {
 
 /**
  * 글을 받고, 결과에 따라 캐시할 기간을 정한다. 아래의 캐시 함수 안에서만 부른다.
- * 글은 자주 바뀌지 않아서 1시간마다 새로 읽는다.
+ * 글은 자주 바뀌지 않아서 1시간마다 새로 읽는다. 관리자가 글을 바꾸면 기다리지 않고 바로 비운다(POST_CACHE_TAG).
  * - 없는 글과 초안은 null이다. 곧 게시될 수 있어서 짧게(몇 분) 캐시한다.
  * - 연결 실패와 서버 오류는 던진다. 던진 결과는 캐시에 남지 않아서 다음 요청이 다시 시도한다.
  */
 async function fetchPost(slug: string): Promise<Post | null> {
+  // 없는 글이라는 결과에도 붙는다. 초안일 때 캐시된 것이 게시할 때 함께 비워진다.
+  cacheTag(POST_CACHE_TAG);
   const result = await getPost(slug);
   if (result.ok) {
     cacheLife("hours");
