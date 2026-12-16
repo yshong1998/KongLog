@@ -200,6 +200,12 @@ curl -sI https://<이미지 버킷 이름>.s3.ap-southeast-2.amazonaws.com/test/
 | 3 | `403`. 파일 목록이 보이면 안 됩니다 |
 | 4 | `403`. S3 주소로는 열리지 않습니다 |
 
+넷째 줄은 5번까지 마친 뒤라면 서버에서 버킷 이름을 적지 않고 볼 수 있습니다. 서버의 `~/konglog`에서 돌립니다.
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' "https://$(sed -n 's/^IMAGE_S3_BUCKET=//p' infra/server/.env).s3.ap-southeast-2.amazonaws.com/test/hello.png"
+```
+
 없는 이미지의 주소도 `404`가 아니라 `403`입니다. CloudFront에 목록을 볼 권한이 없어서, S3가 "없다"와 "볼 수 없다"를 구분해 주지 않기 때문입니다.
 
 ## 4. 올리기 전용 사용자 만들기
@@ -280,8 +286,7 @@ grep -cE '^IMAGE_S3_(BUCKET=[a-z0-9-]{3,63}|ACCESS_KEY=[A-Z0-9]{20}|SECRET_KEY=[
   export AWS_DEFAULT_REGION=ap-southeast-2
   export AWS_ACCESS_KEY_ID="$(env_of .env IMAGE_S3_ACCESS_KEY)" AWS_SECRET_ACCESS_KEY="$(env_of .env IMAGE_S3_SECRET_KEY)"
   export IMAGES="$(env_of .env IMAGE_S3_BUCKET)" BACKUP="$(env_of backup.env BACKUP_BUCKET)"
-  docker run --rm -e AWS_DEFAULT_REGION -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e IMAGES -e BACKUP \
-    --entrypoint sh amazon/aws-cli:2.43.3 -c '
+  docker run --rm -e AWS_DEFAULT_REGION -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e IMAGES -e BACKUP --entrypoint sh amazon/aws-cli:2.43.3 -c '
       try() { name=$1; shift; if out=$("$@" 2>&1); then echo "$name: 됨"; else echo "$name: $(echo "$out" | grep -oE "\([A-Za-z0-9]+\)" | head -1)"; fi; }
       echo check > /tmp/f
       try "이미지 버킷에 올리기" aws s3api put-object --bucket "$IMAGES" --key test/key-check.txt --body /tmp/f
@@ -334,6 +339,7 @@ docker compose -f infra/server/compose.yaml exec -T backend sh -c 'for n in IMAG
 | CloudFront 주소에서 `AccessDenied` | 파일이 S3에 없을 때도 이렇게 나옵니다. `test/hello.png`를 올렸는지, 이름이 `hello.png.png`가 아닌지 먼저 봅니다. 그다음 버킷 정책을 봅니다 |
 | `The certificate that is attached to your distribution doesn't cover the alternate domain name (CNAME) that you're trying to add.` | 대체 도메인 이름만 넣고 인증서를 고르지 않았거나, 인증서의 도메인이 `images.konglog.my`가 아닙니다. 지역 문제가 아닙니다 |
 | `https://images.konglog.my`에서 인증서 오류 | 배포에 도메인과 인증서를 아직 붙이지 않았거나 "배포 중"입니다 |
+| `docker: 'docker run' requires at least 1 argument`, `--entrypoint: command not found` | 붙여 넣을 때 줄 사이에 빈 줄이 끼어 줄 끝의 `\`로 이은 명령이 끊긴 것입니다. 지금 명령은 `\`를 쓰지 않아 빈 줄이 끼어도 돌아갑니다 |
 | 업로드가 503(`IMAGE_STORAGE_NOT_CONFIGURED`) | 백엔드의 로그에 `이미지용 S3 설정값이 없다: [...]`로 빠진 이름이 나옵니다. 5번을 다시 합니다 |
 | 업로드가 502(`IMAGE_UPLOAD_FAILED`) | S3가 거절했거나 닿지 않았습니다. 키, 버킷 이름, 4번의 권한을 봅니다. 이유는 백엔드의 로그에 있습니다 |
 
@@ -360,11 +366,20 @@ docker compose -f infra/server/compose.yaml exec -T backend sh -c 'for n in IMAG
 | `http://` | `301`로 `https://`에 넘깁니다 |
 | `https://images.konglog.my/`, 없는 이미지 | `403` |
 | 이 주소로 `PUT`, `DELETE` | `403` |
+| S3 주소로 시험 이미지 열기 (서버에서 돌림) | `403` |
 | 인증서 | Amazon이 발급. `images.konglog.my`만 들어 있고 2027-07-02까지입니다 |
 | 블로그(`konglog.my`) | 그대로 `200` |
 
 - 무료 플랜 계정에서 CloudFront를 만들고, 미국 동부에 인증서를 만드는 것이 실제로 됐습니다.
 - 인증서를 붙이다가 "걸리는 곳"의 `doesn't cover` 오류가 났습니다. 지역이 틀린 줄 알고 버지니아 북부의 인증서를 지웠다가 같은 곳에 다시 만들었습니다. 처음 오류의 원인은 확인하지 못했습니다.
+
+4번과 5번의 "키가 올리기만 되는지 보기"까지도 같은 날 했습니다. 서버에서 진짜 키로 돌린 결과입니다.
+
+| 한 일 | 결과 |
+| --- | --- |
+| 이미지 버킷에 올리기 | 됨 |
+| 이미지 지우기, 받기, 목록 보기 | `AccessDenied` |
+| 백업 버킷에 올리기 | `AccessDenied` |
 
 환경 변수는 내 컴퓨터에서 서버용 구성을 다른 이름으로 띄워 확인했습니다. 백엔드는 이슈 #111의 브랜치(`3baf0a7`)로 만든 이미지입니다.
 
@@ -378,8 +393,7 @@ docker compose -f infra/server/compose.yaml exec -T backend sh -c 'for n in IMAG
 
 확인하지 못한 것입니다.
 
-- S3 주소로는 열리지 않는 것(3번 확인의 넷째 줄).
-- 진짜 키로 하는 5번. 서버에서 합니다.
+- 서버의 백엔드가 값을 받는 것. 풀 리퀘스트가 합쳐져 배포된 뒤에 봅니다.
 - 서버에서 이미지를 실제로 올리는 것. 업로드 API(이슈 #111)가 배포된 뒤에 볼 수 있습니다.
 
 ## 참고한 문서
