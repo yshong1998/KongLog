@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CopyLinkButton } from "@/components/copy-link-button";
 import { MarkdownBody } from "@/components/markdown/markdown-components";
+import { PostEditLink } from "@/components/post-edit-link";
 import { TableOfContents } from "@/components/table-of-contents";
 import { formatDate } from "@/lib/date";
 import { pageMetadata } from "@/lib/metadata";
@@ -100,7 +101,7 @@ async function PostArticle({
   );
 }
 
-/** 글 머리: 태그, 제목, 발행일, 수정일(고친 적이 있을 때만). */
+/** 글 머리: 태그, 제목, 발행일, 수정일(고친 적이 있을 때만). 관리자에게는 날짜 줄 오른쪽 끝에 "수정" 링크가 더 보인다. */
 function PostHeader({ post }: { post: LoadedPost["post"] }) {
   return (
     <header className="flex flex-col gap-2">
@@ -119,15 +120,23 @@ function PostHeader({ post }: { post: LoadedPost["post"] }) {
         </ul>
       )}
       <h1 className="text-h1">{post.title}</h1>
-      <p className="text-small text-ink-muted">
-        <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
-        {post.editedAt !== null && (
-          <>
-            {" · 수정 "}
-            <time dateTime={post.editedAt}>{formatDate(post.editedAt)}</time>
-          </>
-        )}
-      </p>
+      <div className="relative text-small text-ink-muted">
+        <p>
+          <time dateTime={post.publishedAt}>
+            {formatDate(post.publishedAt)}
+          </time>
+          {post.editedAt !== null && (
+            <>
+              {" · 수정 "}
+              <time dateTime={post.editedAt}>{formatDate(post.editedAt)}</time>
+            </>
+          )}
+        </p>
+        {/* 관리자인지 확인하는 동안 글은 먼저 보인다. 독자에게도 똑같이 빈자리라 기다리는 표시를 두지 않는다. */}
+        <Suspense fallback={null}>
+          <PostEditLink slug={post.slug} />
+        </Suspense>
+      </div>
     </header>
   );
 }
