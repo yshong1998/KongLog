@@ -20,6 +20,10 @@ const POST_CACHE_PATH = "/internal/posts/cache";
 
 const REQUEST_TIMEOUT_MS = 5000;
 
+/** 글은 바꿨는데 캐시를 비우지 못했을 때, 끝났다는 알림 뒤에 붙이는 문구. */
+export const CACHE_LEFT_MESSAGE =
+  "독자 화면에는 예전 내용이 한동안 보일 수 있어요.";
+
 /**
  * 글 캐시를 비운다. 브라우저에서만 부른다. 독자에게 보이는 글이 바뀌었으면 부른다.
  * 비우고 나면 다음에 글을 여는 사람은 백엔드에서 새로 읽은 글을 본다.

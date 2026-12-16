@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useLeave } from "@/components/admin/leave-guard";
 import { SpinnerIcon } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { logout } from "@/lib/api";
@@ -12,6 +13,7 @@ import { AFTER_LOGOUT_PATH } from "@/lib/routes";
  */
 export function LogoutButton() {
   const showToast = useToast();
+  const leave = useLeave();
   const [sending, setSending] = useState(false);
   /** 보내는 중인지. 상태(sending)는 화면이 다시 그려진 뒤에야 바뀌어서, 바로 바뀌는 값으로 한 번 더 막는다. */
   const locked = useRef(false);
@@ -43,7 +45,8 @@ export function LogoutButton() {
     <button
       type="button"
       aria-disabled={sending}
-      onClick={handleClick}
+      // 에디터에 저장하지 않은 내용이 있으면 먼저 묻는다.
+      onClick={() => leave(() => void handleClick())}
       className="flex min-h-11 items-center justify-center gap-2 rounded-pill border border-line-strong bg-surface px-6 text-small font-semibold aria-disabled:border-line aria-disabled:bg-surface-sunken aria-disabled:text-ink-muted"
     >
       {sending ? (

@@ -371,6 +371,7 @@ export async function login(
 /**
  * 내용을 바꾸는 요청(POST, PUT, DELETE)을 CSRF 토큰과 함께 보낸다. 브라우저에서만 부른다.
  * 연결하지 못했거나 토큰을 받지 못하면 undefined다. 그 밖에는 받은 응답을 그대로 돌려준다.
+ * body를 넣으면 JSON으로 바꿔 보낸다.
  *
  * 토큰이 맞지 않으면(403) 새로 받아 한 번만 더 보낸다. 로그인하거나 세션이 끝나 토큰을 쓸 수 없게 된 경우다.
  * 두 번째에도 403이면 그 응답을 돌려준다. 백엔드는 관리자가 아닐 때도 403을 주고, 응답으로는 둘을 구분할 수 없다.
@@ -378,6 +379,7 @@ export async function login(
 async function sendWithCsrf(
   path: string,
   method: "POST" | "PUT" | "DELETE",
+  body?: unknown,
 ): Promise<Response | undefined> {
   let response: Response | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -388,7 +390,11 @@ async function sendWithCsrf(
     try {
       response = await fetch(path, {
         method,
-        headers: { [csrf.headerName]: csrf.token },
+        headers: {
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          [csrf.headerName]: csrf.token,
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch {
@@ -419,8 +425,9 @@ export async function logout(): Promise<{ ok: boolean }> {
 /*
  * 관리자 글 API. 관리자로 로그인한 세션 쿠키가 있어야 한다. 실제로 막는 것은 백엔드다.
  *
- * - 서버에서 부르는 것: getAdminPosts. 화면을 만들 때 브라우저의 세션 쿠키를 실어 보낸다.
- * - 브라우저에서 부르는 것: publishPost, unpublishPost, deletePost. 내용을 바꾸는 요청이라 CSRF 토큰을 넣는다.
+ * - 서버에서 부르는 것: getAdminPosts, getAdminPost, getAdminTags. 화면을 만들 때 브라우저의 세션 쿠키를 실어 보낸다.
+ * - 브라우저에서 부르는 것: createPost, updatePost, publishPost, unpublishPost, deletePost. 내용을 바꾸는 요청이라
+ *   CSRF 토큰을 넣는다. fetchLatestPost는 읽기만 해서 토큰이 필요 없다.
  *
  * 글은 슬러그가 아니라 id(숫자)로 가리킨다. 초안은 슬러그가 없을 수 있다.
  */
@@ -467,6 +474,38 @@ function isAdminPostSummary(value: unknown): value is AdminPostSummary {
   );
 }
 
+/** 관리자 API를 서버에서 읽은 결과. 로그인이 끝났거나 관리자가 아니면 denied, 찾는 것이 없으면 notFound로 구분한다. */
+type AdminReadResult =
+  | { ok: true; body: unknown }
+  | { ok: false; denied: true }
+  | { ok: false; notFound: true }
+  | { ok: false };
+
+/** 관리자 API를 서버에서 읽는다. 브라우저가 보낸 세션 쿠키의 값을 백엔드 요청에 실어 보낸다. */
+async function readAdminApi(
+  path: string,
+  sessionCookie: string,
+): Promise<AdminReadResult> {
+  try {
+    const response = await fetch(apiUrl(path), {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionCookie}` },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (response.status === 401 || response.status === 403) {
+      return { ok: false, denied: true };
+    }
+    if (response.status === 404) {
+      return { ok: false, notFound: true };
+    }
+    if (!response.ok) {
+      return { ok: false };
+    }
+    return { ok: true, body: await response.json() };
+  } catch {
+    return { ok: false };
+  }
+}
+
 /**
  * 초안을 포함한 전체 글을 받는다. 서버에서 화면을 만들 때 쓴다.
  * 한 번에 모두 온다. 순서는 마지막 수정 시각 최신순이고, 받은 순서를 바꾸지 않는다.
@@ -474,29 +513,105 @@ function isAdminPostSummary(value: unknown): value is AdminPostSummary {
 export async function getAdminPosts(
   sessionCookie: string,
 ): Promise<AdminPostsResult> {
-  try {
-    const response = await fetch(apiUrl("/api/admin/posts"), {
-      headers: { Cookie: `${SESSION_COOKIE_NAME}=${sessionCookie}` },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (response.status === 401 || response.status === 403) {
-      return { ok: false, denied: true };
-    }
-    if (!response.ok) {
-      return { ok: false };
-    }
-    const body: unknown = await response.json();
-    if (
-      !isRecord(body) ||
-      !Array.isArray(body.posts) ||
-      !body.posts.every(isAdminPostSummary)
-    ) {
-      return { ok: false };
-    }
-    return { ok: true, data: body.posts };
-  } catch {
+  const result = await readAdminApi("/api/admin/posts", sessionCookie);
+  if (!result.ok) {
+    return "denied" in result ? result : { ok: false };
+  }
+  const { body } = result;
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.posts) ||
+    !body.posts.every(isAdminPostSummary)
+  ) {
     return { ok: false };
   }
+  return { ok: true, data: body.posts };
+}
+
+/** 관리자가 보는 글 한 편. 에디터가 쓴다. 초안도 이 모양이다. */
+export type AdminPost = AdminPostSummary & {
+  /** 비어 있으면 빈 글자다. */
+  summary: string;
+  /** 마크다운 원문. 비어 있으면 빈 글자다. */
+  content: string;
+  /** 글이 바뀔 때마다 달라지는 숫자. 고칠 때 함께 보낸다. 같은지 다른지만 본다. */
+  version: number;
+};
+
+/** 관리자가 보는 글 한 편을 받은 결과. */
+export type AdminPostResult =
+  | ApiResult<AdminPost>
+  | { ok: false; denied: true }
+  | { ok: false; notFound: true };
+
+function isAdminPost(value: unknown): value is AdminPost {
+  if (!isRecord(value) || !isAdminPostSummary(value)) {
+    return false;
+  }
+  const rest: Record<string, unknown> = value;
+  return (
+    typeof rest.summary === "string" &&
+    typeof rest.content === "string" &&
+    typeof rest.version === "number"
+  );
+}
+
+/** 글 한 편을 id로 받는다. 초안도 받는다. 서버에서 화면을 만들 때 쓴다. */
+export async function getAdminPost(
+  sessionCookie: string,
+  id: number,
+): Promise<AdminPostResult> {
+  const result = await readAdminApi(`/api/admin/posts/${id}`, sessionCookie);
+  if (!result.ok) {
+    return result;
+  }
+  return isAdminPost(result.body)
+    ? { ok: true, data: result.body }
+    : { ok: false };
+}
+
+/**
+ * 지금까지 쓴 태그를 모두 받는다. 에디터의 태그 추천이 쓴다. 서버에서 화면을 만들 때 쓴다.
+ * 독자용 getTags와 모양은 같지만 글 수에 초안도 들어간다. 어느 글에도 붙지 않은 태그(0개)도 온다. 이름순이다.
+ */
+export async function getAdminTags(
+  sessionCookie: string,
+): Promise<ApiResult<Tag[]>> {
+  const result = await readAdminApi("/api/admin/tags", sessionCookie);
+  if (
+    !result.ok ||
+    !isRecord(result.body) ||
+    !Array.isArray(result.body.tags) ||
+    !result.body.tags.every(isTag)
+  ) {
+    return { ok: false };
+  }
+  return { ok: true, data: result.body.tags };
+}
+
+/** 저장할 때 보내는 글의 내용. 다섯 칸을 모두 보낸다. 빼고 보내면 백엔드가 비운 것으로 저장한다. */
+export type PostInput = {
+  title: string;
+  /** 정하지 않았으면 null이다. */
+  slug: string | null;
+  summary: string;
+  content: string;
+  tags: string[];
+};
+
+/** 저장할 때 입력 규칙을 어길 수 있는 칸. */
+export type PostField = keyof PostInput;
+
+const POST_FIELDS: readonly string[] = [
+  "title",
+  "slug",
+  "summary",
+  "content",
+  "tags",
+];
+
+function isPostField(value: unknown): value is PostField {
+  return typeof value === "string" && POST_FIELDS.includes(value);
 }
 
 /** 게시하려면 채워져 있어야 하는 칸. */
@@ -520,71 +635,186 @@ export type PostActionResult =
   | { ok: false; reason: "loggedOut" | "notFound" | "failed" }
   | { ok: false; reason: "missingForPublish"; missing: PublishField[] };
 
-/** 게시하지 못한 까닭이 빈 칸이면 그 칸들을 돌려준다. 다른 까닭이거나 읽지 못하면 undefined다. */
-async function readMissingFields(
-  response: Response,
-): Promise<PublishField[] | undefined> {
+/** 게시, 게시 취소의 결과. 성공하면 바뀐 뒤의 글이 온다. */
+export type PostStatusResult =
+  | { ok: true; post: AdminPost }
+  | Extract<PostActionResult, { ok: false }>;
+
+/**
+ * 저장한 결과. 성공하면 저장된 뒤의 글이 온다.
+ * 백엔드가 값을 다듬을 수 있어서(앞뒤 공백, 태그 표기) 화면은 이 글에 맞춘다.
+ * - invalid: field 칸이 입력 규칙에 맞지 않는다.
+ * - slugDuplicated: 다른 글이 같은 슬러그를 쓰고 있다.
+ * - conflict: 읽은 뒤에 다른 곳에서 글이 바뀌었다. 저장하지 않았다.
+ * - 나머지는 PostActionResult와 같다.
+ */
+export type SavePostResult =
+  | PostStatusResult
+  | { ok: false; reason: "invalid"; field: PostField }
+  | { ok: false; reason: "slugDuplicated" | "conflict" };
+
+/** 응답의 본문을 읽는다. JSON이 아니거나 읽지 못하면 undefined다. */
+async function readBody(response: Response): Promise<unknown> {
   try {
-    const body: unknown = await response.json();
-    if (
-      !isRecord(body) ||
-      body.code !== "MISSING_FOR_PUBLISH" ||
-      !Array.isArray(body.missing)
-    ) {
-      return undefined;
-    }
-    const missing = body.missing.filter(isPublishField);
-    return missing.length > 0 ? missing : undefined;
+    return await response.json();
   } catch {
     return undefined;
   }
 }
 
-/** 관리자 글 하나에 동작을 보내고, 응답의 상태 코드를 결과로 바꾼다. */
-async function sendPostAction(
-  path: string,
-  method: "POST" | "DELETE",
-): Promise<PostActionResult> {
-  const response = await sendWithCsrf(path, method);
-  if (response === undefined) {
-    return { ok: false, reason: "failed" };
-  }
-  if (response.ok) {
-    return { ok: true };
-  }
+/** 관리자 글 API의 실패 응답을 결과로 바꾼다. 상태 코드와 code로 나눈다. message는 개발용 설명이라 쓰지 않는다. */
+async function toFailure(
+  response: Response,
+): Promise<Extract<SavePostResult, { ok: false }>> {
   if (response.status === 401) {
     return { ok: false, reason: "loggedOut" };
   }
   if (response.status === 404) {
     return { ok: false, reason: "notFound" };
   }
-  if (response.status === 400) {
-    const missing = await readMissingFields(response);
-    if (missing !== undefined) {
-      return { ok: false, reason: "missingForPublish", missing };
+  const body = await readBody(response);
+  if (isRecord(body)) {
+    if (body.code === "MISSING_FOR_PUBLISH" && Array.isArray(body.missing)) {
+      const missing = body.missing.filter(isPublishField);
+      if (missing.length > 0) {
+        return { ok: false, reason: "missingForPublish", missing };
+      }
+    }
+    if (body.code === "INVALID_INPUT" && isPostField(body.field)) {
+      return { ok: false, reason: "invalid", field: body.field };
+    }
+    if (body.code === "SLUG_DUPLICATED") {
+      return { ok: false, reason: "slugDuplicated" };
+    }
+    if (body.code === "VERSION_CONFLICT") {
+      return { ok: false, reason: "conflict" };
     }
   }
   return { ok: false, reason: "failed" };
 }
 
+/** 글의 내용을 보내 저장하고, 저장된 뒤의 글을 받는다. */
+async function sendPost(
+  path: string,
+  method: "POST" | "PUT",
+  body: PostInput & { version?: number },
+): Promise<SavePostResult> {
+  const response = await sendWithCsrf(path, method, body);
+  if (response === undefined) {
+    return { ok: false, reason: "failed" };
+  }
+  if (!response.ok) {
+    return toFailure(response);
+  }
+  const post = await readBody(response);
+  return isAdminPost(post)
+    ? { ok: true, post }
+    : { ok: false, reason: "failed" };
+}
+
+/** 새 글을 만든다. 브라우저에서만 부른다. 항상 초안으로 만들어진다. 제목만 있으면 된다. */
+export function createPost(input: PostInput): Promise<SavePostResult> {
+  return sendPost("/api/admin/posts", "POST", input);
+}
+
 /**
- * 글을 게시한다. 브라우저에서만 부른다.
+ * 글을 고친다. 브라우저에서만 부른다. 초안과 게시된 글 모두 고칠 수 있다.
+ * version은 글을 읽을 때 받은 값이다. 그 사이 글이 바뀌었으면 저장하지 않고 conflict가 온다.
+ * "overwrite"를 넣으면 버전을 확인하지 않고 덮어쓴다. 다른 곳에서 고친 내용이 사라진다.
+ */
+export function updatePost(
+  id: number,
+  input: PostInput,
+  version: number | "overwrite",
+): Promise<SavePostResult> {
+  return version === "overwrite"
+    ? sendPost(`/api/admin/posts/${id}?overwrite=true`, "PUT", input)
+    : sendPost(`/api/admin/posts/${id}`, "PUT", { ...input, version });
+}
+
+/** 글 한 편을 지금 저장된 내용으로 다시 받는다. 브라우저에서만 부른다. 세션 쿠키는 브라우저가 보낸다. */
+export async function fetchLatestPost(id: number): Promise<PostStatusResult> {
+  try {
+    const response = await fetch(`/api/admin/posts/${id}`, {
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (response.ok) {
+      const post = await readBody(response);
+      if (isAdminPost(post)) {
+        return { ok: true, post };
+      }
+    }
+    if (response.status === 401) {
+      return { ok: false, reason: "loggedOut" };
+    }
+    if (response.status === 404) {
+      return { ok: false, reason: "notFound" };
+    }
+  } catch {
+    // 연결하지 못했거나 시간이 지났다.
+  }
+  return { ok: false, reason: "failed" };
+}
+
+/** 글의 상태를 바꾸고, 바뀐 뒤의 글을 받는다. */
+async function changeStatus(
+  id: number,
+  action: "publish" | "unpublish",
+): Promise<PostStatusResult> {
+  const response = await sendWithCsrf(
+    `/api/admin/posts/${id}/${action}`,
+    "POST",
+  );
+  if (response === undefined) {
+    return { ok: false, reason: "failed" };
+  }
+  if (!response.ok) {
+    return toActionFailure(await toFailure(response));
+  }
+  const post = await readBody(response);
+  return isAdminPost(post)
+    ? { ok: true, post }
+    : { ok: false, reason: "failed" };
+}
+
+/** 저장할 때만 나오는 실패는 그 밖의 실패로 본다. 게시, 게시 취소, 삭제에는 나오지 않는 것들이다. */
+function toActionFailure(
+  failure: Extract<SavePostResult, { ok: false }>,
+): Extract<PostActionResult, { ok: false }> {
+  switch (failure.reason) {
+    case "invalid":
+    case "slugDuplicated":
+    case "conflict":
+      return { ok: false, reason: "failed" };
+    default:
+      return failure;
+  }
+}
+
+/**
+ * 글을 게시한다. 브라우저에서만 부른다. 화면의 내용이 아니라 저장된 내용이 게시된다.
  * 제목, 슬러그, 요약, 본문이 모두 있어야 한다. 빈 것이 있으면 missingForPublish다.
  * 이미 게시된 글을 게시해도 오류가 아니다.
  */
-export function publishPost(id: number): Promise<PostActionResult> {
-  return sendPostAction(`/api/admin/posts/${id}/publish`, "POST");
+export function publishPost(id: number): Promise<PostStatusResult> {
+  return changeStatus(id, "publish");
 }
 
 /**
  * 글의 게시를 취소한다. 브라우저에서만 부른다. 글이 초안으로 돌아가고 독자에게 보이지 않는다.
  * 초안을 게시 취소해도 오류가 아니다.
  */
-export function unpublishPost(id: number): Promise<PostActionResult> {
-  return sendPostAction(`/api/admin/posts/${id}/unpublish`, "POST");
+export function unpublishPost(id: number): Promise<PostStatusResult> {
+  return changeStatus(id, "unpublish");
 }
 
 /** 글을 지운다. 브라우저에서만 부른다. 되돌릴 수 없다. */
-export function deletePost(id: number): Promise<PostActionResult> {
-  return sendPostAction(`/api/admin/posts/${id}`, "DELETE");
+export async function deletePost(id: number): Promise<PostActionResult> {
+  const response = await sendWithCsrf(`/api/admin/posts/${id}`, "DELETE");
+  if (response === undefined) {
+    return { ok: false, reason: "failed" };
+  }
+  return response.ok
+    ? { ok: true }
+    : toActionFailure(await toFailure(response));
 }

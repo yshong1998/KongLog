@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { AdminMain } from "@/components/admin/admin-main";
 import { AdminPosts } from "@/components/admin/admin-posts";
 import {
   PostsError,
   PostsLoading,
   PostsPageTitle,
 } from "@/components/admin/posts-page-parts";
-import { adminMetadata, checkAdmin } from "@/lib/admin";
+import { adminMetadata, requireAdmin } from "@/lib/admin";
 import { getAdminPosts } from "@/lib/api";
 
 /*
@@ -28,34 +29,24 @@ export default function AdminPostsPage() {
   );
 }
 
-/**
- * 관리자에게만 화면을 그린다.
- *
- * 레이아웃도 관리자인지 확인하지만, 레이아웃과 화면은 서버에서 따로따로 그려진다.
- * 여기서 확인하지 않으면 화면 제목과 "새 글" 버튼 같은 이 화면의 틀이 관리자가 아닌 사람에게도 내려간다.
- * 화면에는 보이지 않아도 받은 내용 안에 들어 있게 된다. 한 요청 안에서는 백엔드에 한 번만 묻는다.
- */
+/** 관리자에게만 화면을 그린다. 레이아웃과 따로 한 번 더 확인하는 이유는 requireAdmin에 적혀 있다. */
 async function AdminPostsContent() {
-  const check = await checkAdmin();
-  if (check.state === "denied") {
-    notFound();
-  }
-  if (check.state === "unknown") {
-    throw new Error("관리자인지 확인하지 못했어요");
-  }
+  const session = await requireAdmin();
 
   return (
     // 글은 요청마다 새로 읽는다. 캐시하지 않는다. 읽는 동안에는 표 자리에 불러오는 중 표시가 보인다.
-    <Suspense
-      fallback={
-        <>
-          <PostsPageTitle />
-          <PostsLoading />
-        </>
-      }
-    >
-      <Posts session={check.session} />
-    </Suspense>
+    <AdminMain>
+      <Suspense
+        fallback={
+          <>
+            <PostsPageTitle />
+            <PostsLoading />
+          </>
+        }
+      >
+        <Posts session={session} />
+      </Suspense>
+    </AdminMain>
   );
 }
 

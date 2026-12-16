@@ -8,6 +8,7 @@ import {
   PostsEmpty,
   PostsPageTitle,
 } from "@/components/admin/posts-page-parts";
+import { UnpublishDialog } from "@/components/admin/unpublish-dialog";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { CheckIcon } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
@@ -22,7 +23,7 @@ import {
   type PublishField,
 } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/date";
-import { clearPostCache } from "@/lib/post-cache";
+import { CACHE_LEFT_MESSAGE, clearPostCache } from "@/lib/post-cache";
 import { editPostPath } from "@/lib/routes";
 
 /** 상태 필터에서 고른 것. ALL은 전체다. */
@@ -69,9 +70,6 @@ const ACTIONS: Record<
     failed: "삭제하지 못했어요. 다시 시도해 주세요.",
   },
 };
-
-/** 동작은 끝났는데 독자 화면의 캐시를 비우지 못했을 때, 끝났다는 알림 뒤에 붙이는 문구. */
-const CACHE_LEFT_MESSAGE = "독자 화면에는 예전 내용이 한동안 보일 수 있어요.";
 
 /** 게시에 필요한 칸의 화면 이름. 이 순서대로 알린다. */
 const PUBLISH_FIELD_LABELS: [PublishField, string][] = [
@@ -414,7 +412,7 @@ export function AdminPosts({ posts }: { posts: AdminPostSummary[] }) {
           title="이 글을 삭제할까요?"
           cancelLabel="취소"
           confirmLabel="삭제"
-          danger
+          confirmTone="danger"
           onCancel={() => setConfirming(null)}
           onConfirm={() => {
             setConfirming(null);
@@ -426,19 +424,13 @@ export function AdminPosts({ posts }: { posts: AdminPostSummary[] }) {
         </ConfirmDialog>
       )}
       {confirming?.action === "unpublish" && (
-        <ConfirmDialog
-          title="게시를 취소할까요?"
-          cancelLabel="그대로 두기"
-          confirmLabel="게시 취소"
+        <UnpublishDialog
           onCancel={() => setConfirming(null)}
           onConfirm={() => {
             setConfirming(null);
             void run("unpublish", confirming.post);
           }}
-        >
-          글이 초안으로 돌아가고 독자에게 보이지 않아요. 글 주소로 들어온
-          사람은 글을 찾지 못해요.
-        </ConfirmDialog>
+        />
       )}
     </>
   );

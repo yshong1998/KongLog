@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { FieldError, INPUT_CLASS, LABEL_CLASS } from "@/components/form-field";
 import { AlertIcon, SpinnerIcon } from "@/components/icons";
 import { login } from "@/lib/api";
 import { AFTER_LOGIN_PATH } from "@/lib/routes";
@@ -36,20 +37,6 @@ function validate(email: string, password: string): FieldErrors {
     errors.password = "비밀번호를 입력해 주세요.";
   }
   return errors;
-}
-
-const LABEL_CLASS = "text-small font-semibold";
-const INPUT_CLASS =
-  "min-h-11 w-full rounded-md border border-line-strong bg-surface px-4 text-body text-ink disabled:border-line disabled:bg-surface-sunken disabled:text-ink-muted aria-invalid:border-2 aria-invalid:border-danger";
-
-/** 입력란 아래의 오류 문구. 색만 바꾸지 않고 아이콘과 문구를 함께 둔다. */
-function FieldError({ id, message }: { id: string; message: string }) {
-  return (
-    <p id={id} className="flex items-center gap-1 text-small text-danger">
-      <AlertIcon />
-      {message}
-    </p>
-  );
 }
 
 /*

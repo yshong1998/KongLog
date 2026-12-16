@@ -3,11 +3,16 @@
 import { useId, useLayoutEffect, useRef } from "react";
 
 const BUTTON =
-  "flex min-h-11 items-center justify-center rounded-pill border bg-surface px-6 text-small font-semibold";
-/** 보조 버튼. */
-const SECONDARY_BUTTON = `${BUTTON} border-line-strong text-ink`;
-/** 위험 버튼. 삭제를 실행하는 버튼에만 쓴다. */
-const DANGER_BUTTON = `${BUTTON} border-danger text-danger`;
+  "flex min-h-11 items-center justify-center rounded-pill border px-6 text-small";
+
+const BUTTON_TONES = {
+  /** 보조 버튼. */
+  secondary: `${BUTTON} border-line-strong bg-surface font-semibold text-ink`,
+  /** 기본 버튼. 내용을 지키는 선택처럼 권하는 쪽이 있을 때 쓴다. */
+  primary: `${BUTTON} border-bean-deep bg-bean font-bold text-on-bean`,
+  /** 위험 버튼. 삭제를 실행하는 버튼에만 쓴다. */
+  danger: `${BUTTON} border-danger bg-surface font-semibold text-danger`,
+};
 
 /*
  * 확인 창. 되돌리기 어렵거나 내용을 잃을 수 있는 동작 앞에서 한 번 더 묻는다.
@@ -20,9 +25,11 @@ const DANGER_BUTTON = `${BUTTON} border-danger text-danger`;
 export function ConfirmDialog({
   title,
   children,
+  details,
   cancelLabel,
+  other,
   confirmLabel,
-  danger = false,
+  confirmTone = "secondary",
   onCancel,
   onConfirm,
 }: {
@@ -30,12 +37,16 @@ export function ConfirmDialog({
   title: string;
   /** 본문. 일어날 일을 한두 문장으로 쓴다. */
   children: React.ReactNode;
+  /** 본문 아래에 더 보여 줄 것. 목록이나 표처럼 문단 안에 넣을 수 없는 것을 넣는다. */
+  details?: React.ReactNode;
   /** 그만두는 버튼의 문구. 왼쪽에 놓인다. */
   cancelLabel: string;
+  /** 고를 것이 셋일 때 가운데에 놓는 버튼. 보조 버튼이다. */
+  other?: { label: string; onSelect: () => void };
   /** 실행하는 버튼의 문구. "확인" 대신 실제로 일어나는 일을 쓴다. 예: "삭제" */
   confirmLabel: string;
-  /** 실행하는 버튼을 위험 버튼으로 그릴지. 삭제에만 쓴다. */
-  danger?: boolean;
+  /** 실행하는 버튼의 모양. 어느 쪽을 골라도 잃는 내용이 있으면 보조 버튼 그대로 둔다. */
+  confirmTone?: keyof typeof BUTTON_TONES;
   /** 그만둘 때. 그만두는 버튼, Esc, 창 바깥을 누를 때 불린다. */
   onCancel: () => void;
   onConfirm: () => void;
@@ -81,14 +92,28 @@ export function ConfirmDialog({
           {title}
         </h2>
         <p>{children}</p>
+        {details}
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" onClick={onCancel} className={SECONDARY_BUTTON}>
+          <button
+            type="button"
+            onClick={onCancel}
+            className={BUTTON_TONES.secondary}
+          >
             {cancelLabel}
           </button>
+          {other !== undefined && (
+            <button
+              type="button"
+              onClick={other.onSelect}
+              className={BUTTON_TONES.secondary}
+            >
+              {other.label}
+            </button>
+          )}
           <button
             type="button"
             onClick={onConfirm}
-            className={danger ? DANGER_BUTTON : SECONDARY_BUTTON}
+            className={BUTTON_TONES[confirmTone]}
           >
             {confirmLabel}
           </button>
