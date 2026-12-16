@@ -112,3 +112,14 @@ export function MoreIcon() {
     </svg>
   );
 }
+
+/** 이미지. 산이 그려진 사진이다. */
+export function ImageIcon() {
+  return (
+    <svg {...ICON_PROPS} className="shrink-0">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="9" r="1.5" />
+      <path d="M4 17l5-5 4 4 3-3 4 4" />
+    </svg>
+  );
+}

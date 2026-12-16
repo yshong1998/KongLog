@@ -371,7 +371,8 @@ export async function login(
 /**
  * 내용을 바꾸는 요청(POST, PUT, DELETE)을 CSRF 토큰과 함께 보낸다. 브라우저에서만 부른다.
  * 연결하지 못했거나 토큰을 받지 못하면 undefined다. 그 밖에는 받은 응답을 그대로 돌려준다.
- * body를 넣으면 JSON으로 바꿔 보낸다.
+ * body를 넣으면 JSON으로 바꿔 보낸다. 파일을 담은 FormData는 그대로 보낸다. 이때 Content-Type은 브라우저가 적는다.
+ * signal을 넣으면 그것으로 요청을 멈춘다. 넣지 않으면 REQUEST_TIMEOUT_MS가 지났을 때 멈춘다.
  *
  * 토큰이 맞지 않으면(403) 새로 받아 한 번만 더 보낸다. 로그인하거나 세션이 끝나 토큰을 쓸 수 없게 된 경우다.
  * 두 번째에도 403이면 그 응답을 돌려준다. 백엔드는 관리자가 아닐 때도 403을 주고, 응답으로는 둘을 구분할 수 없다.
@@ -380,7 +381,9 @@ async function sendWithCsrf(
   path: string,
   method: "POST" | "PUT" | "DELETE",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<Response | undefined> {
+  const asJson = body !== undefined && !(body instanceof FormData);
   let response: Response | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     const csrf = await loadCsrfToken();
@@ -391,11 +394,11 @@ async function sendWithCsrf(
       response = await fetch(path, {
         method,
         headers: {
-          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          ...(asJson ? { "Content-Type": "application/json" } : {}),
           [csrf.headerName]: csrf.token,
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        body: body instanceof FormData ? body : JSON.stringify(body),
+        signal: signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch {
       return undefined;
@@ -817,4 +820,82 @@ export async function deletePost(id: number): Promise<PostActionResult> {
   return response.ok
     ? { ok: true }
     : toActionFailure(await toFailure(response));
+}
+
+/*
+ * 이미지 올리기. 관리자 글 API처럼 관리자로 로그인한 세션 쿠키와 CSRF 토큰이 있어야 한다.
+ */
+
+/** 올릴 수 있는 이미지의 종류. 마지막 확인은 백엔드가 파일의 내용으로 한다. */
+export const IMAGE_TYPES: readonly string[] = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+];
+
+/** 올릴 수 있는 이미지의 최대 크기. 꼭 이 크기까지는 받는다. */
+export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+
+/** 이미지 하나를 올리는 데 기다리는 시간. 느린 인터넷에서 10MB를 보내는 시간을 생각해서 다른 요청보다 길다. */
+const IMAGE_UPLOAD_TIMEOUT_MS = 60_000;
+
+/**
+ * 이미지를 올리지 못한 까닭.
+ * - typeNotAllowed: 받는 종류가 아니거나 깨진 파일이다.
+ * - tooLarge: 10MB를 넘는다.
+ * - notConfigured: 서버에 이미지 저장소 설정이 없다. 다시 해도 같다.
+ * - loggedOut: 로그인이 끝났다.
+ * - failed: 그 밖의 실패. 연결 실패, 서버 오류, 약속과 다른 응답.
+ */
+export type ImageUploadFailure =
+  | "typeNotAllowed"
+  | "tooLarge"
+  | "notConfigured"
+  | "loggedOut"
+  | "failed";
+
+/** 이미지를 올린 결과. 성공하면 본문에 넣을 주소가 온다. */
+export type ImageUploadResult =
+  | { ok: true; url: string }
+  | { ok: false; reason: ImageUploadFailure };
+
+/**
+ * 이미지 하나를 올린다. 브라우저에서만 부른다. 같은 파일을 두 번 올리면 주소가 두 개 생긴다.
+ * signal로 올리는 것을 멈출 수 있다. 멈추면 failed다.
+ */
+export async function uploadImage(
+  file: File,
+  signal: AbortSignal,
+): Promise<ImageUploadResult> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await sendWithCsrf(
+    "/api/admin/images",
+    "POST",
+    form,
+    AbortSignal.any([signal, AbortSignal.timeout(IMAGE_UPLOAD_TIMEOUT_MS)]),
+  );
+  if (response === undefined) {
+    return { ok: false, reason: "failed" };
+  }
+  if (response.status === 401) {
+    return { ok: false, reason: "loggedOut" };
+  }
+  const body = await readBody(response);
+  if (response.ok) {
+    return isRecord(body) && typeof body.url === "string"
+      ? { ok: true, url: body.url }
+      : { ok: false, reason: "failed" };
+  }
+  switch (isRecord(body) ? body.code : undefined) {
+    case "IMAGE_TYPE_NOT_ALLOWED":
+      return { ok: false, reason: "typeNotAllowed" };
+    case "IMAGE_TOO_LARGE":
+      return { ok: false, reason: "tooLarge" };
+    case "IMAGE_STORAGE_NOT_CONFIGURED":
+      return { ok: false, reason: "notConfigured" };
+    default:
+      return { ok: false, reason: "failed" };
+  }
 }
