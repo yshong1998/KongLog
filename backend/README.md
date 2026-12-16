@@ -208,6 +208,40 @@ curl -i http://localhost:8080/api/drafts
 - 요청 본문은 UTF-8이어야 합니다. Windows의 Git Bash에서 `-d` 뒤에 한글을 직접 쓰면 다른 글자 방식으로 보내져 400(`JSON parse error: Invalid UTF-8`)이 납니다. 한글이 든 본문은 UTF-8 파일에 담아 `--data-binary @파일`로 보냅니다.
 - 토큰은 저장소, 이슈, 문서에 적지 않습니다. 토큰을 바꾸려면 환경 변수의 값을 바꾸고 서버를 다시 띄웁니다. 예전 토큰은 그때부터 쓸 수 없습니다.
 
+## 이미지 올리기 확인하기
+
+글에 넣을 이미지를 올리고 주소를 받는 API입니다. 하는 일은 같고 부르는 쪽만 다릅니다.
+
+| 방법과 주소 | 누가 | 확인 방법 |
+| --- | --- | --- |
+| `POST /api/admin/images` | 관리자 화면 | 세션 쿠키와 CSRF 토큰 |
+| `POST /api/drafts/images` | 글을 쓰는 AI | 초안 API의 토큰 |
+
+파일은 `multipart/form-data`(파일을 보내는 표준 형식)의 `file` 칸에 하나 넣습니다. 성공하면 201이고 `{"url":"..."}`가 옵니다. 이 주소를 본문에 `![설명](주소)`로 넣습니다.
+
+```bash
+# 초안 API로 올리기
+curl -H "Authorization: Bearer <토큰>" -F "file=@photo.png" http://localhost:8080/api/drafts/images
+
+# 관리자로 올리기. 위 "로그인 확인하기"의 2번까지 한 뒤 CSRF 토큰을 다시 받아 넣습니다.
+curl -b cookies.txt -H "X-CSRF-TOKEN: <토큰>" -F "file=@photo.png" http://localhost:8080/api/admin/images
+```
+
+| 상태 | `code` | 언제 |
+| --- | --- | --- |
+| 400 | `INVALID_INPUT` | `file` 칸이 없거나 파일이 비어 있음 |
+| 400 | `IMAGE_TYPE_NOT_ALLOWED` | PNG, JPEG, WebP, GIF가 아니거나 깨진 파일 |
+| 413 | `IMAGE_TOO_LARGE` | 파일이 10MB(10,485,760바이트)를 넘음 |
+| 502 | `IMAGE_UPLOAD_FAILED` | 저장하지 못함. S3가 거절했거나 연결되지 않았습니다. 이유는 서버 로그에 남습니다 |
+| 503 | `IMAGE_STORAGE_NOT_CONFIGURED` | S3 설정값이 없음 |
+
+- 종류는 파일 이름이 아니라 내용으로 확인합니다. 이름만 `.png`인 파일은 받지 않습니다. SVG는 파일 안에 스크립트를 넣을 수 있어서 받지 않습니다.
+- 사진에 든 찍은 곳, 찍은 시각, 기종 같은 부가 정보는 지우고 저장합니다. 휴대폰 사진에서 집 위치가 드러나는 일을 막기 위해서입니다. 사진의 방향과 색 정보는 남기고 화질은 바뀌지 않습니다. GIF는 지우지 않습니다.
+- 저장하는 파일 이름은 서버가 새로 짓습니다. 같은 파일을 두 번 올리면 주소가 두 개 생깁니다.
+- 올린 이미지의 목록을 보거나 지우는 API는 없습니다.
+- `./gradlew bootRun`으로 띄우면 S3 대신 이 폴더의 `local-images/`에 저장하고, `http://localhost:8080/local-images/`로 시작하는 주소로 보여 줍니다. 저장소에는 올라가지 않습니다. 배포 환경에는 이 주소가 없습니다.
+- 로컬에서도 아래 "설정값"의 `IMAGE_S3_` 값 네 개를 넣고 띄우면 진짜 S3에 올립니다.
+
 ## API 문서
 
 초안 API의 주소, 인증 방법, 요청과 응답의 모양과 예시가 담긴 문서입니다. springdoc-openapi가 코드를 읽어 자동으로 만듭니다. AI가 이 문서만 보고 초안 API를 부를 수 있게 하는 것이 목적입니다.
@@ -220,7 +254,7 @@ curl -i http://localhost:8080/api/drafts
 - 문서에는 초안 API만 나옵니다. 관리자 API, 로그인 API, 독자용 API는 넣지 않았습니다.
 - 화면에서 직접 불러 보려면 오른쪽 위 "Authorize"에 토큰을 넣습니다.
 - 배포 환경에서는 문서(JSON)만 열려 있고 화면은 꺼져 있습니다. 화면은 관리자 로그인 쿠키와 같은 주소에서 돌아서, 화면에 취약점이 생기면 관리자 로그인이 악용될 수 있기 때문입니다. 화면은 `springdoc.swagger-ui.enabled` 설정으로 켜고 끕니다. 기본값은 꺼짐이고 `./gradlew bootRun`이 켭니다.
-- 문서의 설명 글은 `DraftController`와 `DraftRequest`, `DraftResponse` 등에 붙인 설명(`@Operation`, `@Schema`)에서 나옵니다. API를 바꾸면 그 설명도 함께 고칩니다.
+- 문서의 설명 글은 `DraftController`, `DraftImageController`와 `DraftRequest`, `DraftResponse` 등에 붙인 설명(`@Operation`, `@Schema`)에서 나옵니다. API를 바꾸면 그 설명도 함께 고칩니다.
 - 서버를 띄울 때 `SpringDoc /api/docs endpoint is enabled by default`라는 경고가 한 줄 나옵니다. 문서(JSON)를 열어 두기로 정한 것이라 그대로 둡니다.
 
 ## 명령
@@ -235,7 +269,7 @@ curl -i http://localhost:8080/api/drafts
 
 ## 구조
 
-- `src/main/java/my/konglog`: 코드. 기능별로 폴더를 나눕니다 (`post`, `tag`, `member`, `auth`, `ping`)
+- `src/main/java/my/konglog`: 코드. 기능별로 폴더를 나눕니다 (`post`, `tag`, `image`, `member`, `auth`, `ping`)
 - `src/main/resources/application.yaml`: 설정
 - `src/main/resources/db/migration`: 테이블 변경 파일. `V7__add_comment.sql`처럼 번호를 올려 추가하고, 한번 적용된 파일은 고치지 않습니다
 
@@ -249,6 +283,13 @@ curl -i http://localhost:8080/api/drafts
 | `CORS_ALLOWED_ORIGINS` | 없음 (`./gradlew bootRun`에서는 `http://localhost:3000`) | 다른 주소의 화면이 브라우저에서 이 API를 부르도록 허락할 주소. 쉼표로 여러 개를 넣습니다. 비어 있어도 요청을 막지 않습니다. 아래 "`CORS_ALLOWED_ORIGINS`가 하는 일"에 자세히 적었습니다 |
 | `SESSION_COOKIE_SECURE` | `true` (`./gradlew bootRun`에서는 `false`) | 세션 쿠키를 HTTPS에서만 보낼지. 배포 환경은 HTTPS라서 기본값을 그대로 씁니다. 로컬은 HTTP라서 끕니다 |
 | `DRAFT_API_TOKEN` | 없음 | 초안 API(`/api/drafts`)를 부를 때 요청 헤더에 넣는 토큰. 비밀값입니다. 32자 이상이어야 합니다. 없거나 짧으면 초안 API의 모든 요청이 401입니다. 위 "초안 API 확인하기"에 만드는 방법이 있습니다 |
+| `IMAGE_S3_BUCKET` | 없음 | 이미지를 올릴 S3 버킷(파일을 담는 곳)의 이름 |
+| `IMAGE_S3_REGION` | 없음 | 버킷이 있는 AWS 지역. 예: `ap-northeast-2` |
+| `IMAGE_S3_ACCESS_KEY` | 없음 | 이미지용 접속 키의 아이디. 비밀값입니다. 올리는 권한(`s3:PutObject`)만 있으면 됩니다 |
+| `IMAGE_S3_SECRET_KEY` | 없음 | 이미지용 접속 키의 비밀값 |
+| `IMAGE_BASE_URL` | `https://images.konglog.my` (`./gradlew bootRun`에서는 `http://localhost:8080/local-images`) | 이미지 주소의 앞부분. 글 본문에 저장되므로 한번 쓰기 시작하면 바꾸기 어렵습니다 |
+
+`IMAGE_S3_` 값 네 개 가운데 하나라도 비어 있으면 앱은 그대로 뜨고 이미지 업로드만 503입니다. 서버를 띄울 때 빠진 값의 이름이 로그에 한 줄 나옵니다.
 
 관리자 계정과 비밀번호는 환경 변수로 받지 않습니다. 위의 "관리자 계정 만들기"대로 DB에 넣습니다.
 

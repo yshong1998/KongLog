@@ -17,9 +17,24 @@ spring:
     jdbc:
       # 세션 테이블은 Flyway가 만든다(V4). 라이브러리가 서버를 띄울 때 만들지 않게 한다.
       initialize-schema: never
+  servlet:
+    multipart:
+      # 올리는 파일 하나의 최대 크기. 파일을 받는 API는 이미지 업로드뿐이다. 넘으면 413이다.
+      max-file-size: 10MB
+      # 요청 전체의 최대 크기. 파일 앞뒤에 붙는 글자(칸 이름, 구분선)까지 세므로 파일보다 조금 크게 둔다.
+      max-request-size: 11MB
+      # 컨트롤러가 파일을 쓸 때 비로소 읽는다. 기본값은 요청이 오자마자 읽는 것이다.
+      # 기본값이면 권한이 없어 거절한 요청의 파일까지 읽는다. 오류 응답을 만드는 과정에서 읽기 때문이다.
+      # 그 파일이 너무 크면 응답도 401이나 403이 아니라 413으로 바뀐다.
+      resolve-lazily: true
 
 server:
   port: 8080
+  tomcat:
+    # 요청을 거절할 때, 아직 읽지 않은 요청 본문을 이만큼까지는 읽어서 버린다. 기본값은 2MB다.
+    # 이보다 많이 남으면 연결을 끊는데, 그러면 보낸 쪽은 "파일이 너무 크다"는 응답 대신 연결 오류를 본다.
+    # 휴대폰 사진이 10MB를 넘어도 이유를 알 수 있게 넉넉히 둔다. 버리는 것이라 메모리에 쌓이지 않는다.
+    max-swallow-size: 100MB
   servlet:
     session:
       cookie:
@@ -45,6 +60,17 @@ konglog:
     # 초안 API(/api/drafts)를 부를 때 요청 헤더에 넣는 토큰. 비밀값이라 환경 변수로만 받는다.
     # 기본값은 비어 있다. 그때는 초안 API의 모든 요청을 401로 거부한다. 32자보다 짧은 값도 쓰지 않고 거부한다.
     token: ${DRAFT_API_TOKEN:}
+  image:
+    # 이미지 주소의 앞부분. 글 본문에 저장되는 주소라서 나중에 바꾸기 어렵다.
+    # 비어 있으면 https://images.konglog.my를 쓴다. 그 기본값은 ImageProperties에 있다.
+    base-url: ${IMAGE_BASE_URL:}
+    s3:
+      # 이미지를 올릴 S3. 접속 키는 비밀값이라 환경 변수로만 받는다.
+      # 네 값 가운데 하나라도 비어 있으면 이미지 업로드만 503으로 거절한다. 다른 기능은 그대로 동작한다.
+      bucket: ${IMAGE_S3_BUCKET:}
+      region: ${IMAGE_S3_REGION:}
+      access-key: ${IMAGE_S3_ACCESS_KEY:}
+      secret-key: ${IMAGE_S3_SECRET_KEY:}
 
 # API 문서. 컨트롤러를 읽어 자동으로 만든다.
 springdoc:

@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,7 +50,7 @@ class ApiDocsTest {
         Map<String, Object> paths = JsonPath.read(docs(), "$.paths");
 
         // 관리자 API(/api/admin), 로그인 API(/api/auth), 독자용 API(/api/posts, /api/tags)는 없다
-        assertThat(paths).containsOnlyKeys("/api/drafts", "/api/drafts/{id}");
+        assertThat(paths).containsOnlyKeys("/api/drafts", "/api/drafts/{id}", "/api/drafts/images");
     }
 
     @Test
@@ -60,6 +61,24 @@ class ApiDocsTest {
         Map<String, Object> one = JsonPath.read(docs, "$.paths['/api/drafts/{id}']");
         assertThat(collection).containsOnlyKeys("get", "post");
         assertThat(one).containsOnlyKeys("get", "put");
+    }
+
+    @Test
+    void 문서에_이미지_올리는_방법이_나온다() throws Exception {
+        String docs = docs();
+
+        Map<String, Object> images = JsonPath.read(docs, "$.paths['/api/drafts/images']");
+        assertThat(images).containsOnlyKeys("post");
+        Map<String, Object> upload = JsonPath.read(docs, "$.paths['/api/drafts/images'].post.responses");
+        assertThat(upload).containsOnlyKeys("201", "400", "401", "413", "502", "503");
+        // 파일은 JSON이 아니라 multipart/form-data로 보낸다
+        Map<String, Object> content =
+                JsonPath.read(docs, "$.paths['/api/drafts/images'].post.requestBody.content");
+        assertThat(content).containsOnlyKeys("multipart/form-data");
+        Map<String, Object> file = JsonPath.read(content, "$['multipart/form-data'].schema.properties.file");
+        assertThat(file).containsEntry("type", "string").containsEntry("format", "binary");
+        assertThat(JsonPath.<List<String>>read(content, "$['multipart/form-data'].schema.required"))
+                .containsExactly("file");
     }
 
     @Test

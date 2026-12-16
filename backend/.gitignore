@@ -16,3 +16,6 @@ bin/
 
 # 로컬 설정
 application-local.yaml
+
+# 로컬에서 올린 이미지
+/local-images/
