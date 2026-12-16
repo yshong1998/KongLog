@@ -13,9 +13,9 @@ public class AdminTagController {
 
     private final AdminTagService adminTagService;
 
-    /** 전체 태그. 초안에만 붙은 태그도 나온다. 에디터가 태그를 추천할 때 쓴다. */
+    /** 전체 태그와 태그마다 붙은 글 수. 초안도 센다. 에디터가 태그를 추천할 때 쓴다. */
     @GetMapping
     public AdminTagListResponse list() {
-        return adminTagService.getAllTagNames();
+        return adminTagService.getAllTags();
     }
 }

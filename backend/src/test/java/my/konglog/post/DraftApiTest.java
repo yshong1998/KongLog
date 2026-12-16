@@ -521,7 +521,7 @@ class DraftApiTest {
                 .andExpect(jsonPath("$.tags", contains("Spring Boot")));
 
         // 태그가 새로 만들어지지 않았다
-        asAdmin(get("/api/admin/tags")).andExpect(jsonPath("$.tags", contains("Spring Boot")));
+        asAdmin(get("/api/admin/tags")).andExpect(jsonPath("$.tags[*].name", contains("Spring Boot")));
     }
 
     @Test

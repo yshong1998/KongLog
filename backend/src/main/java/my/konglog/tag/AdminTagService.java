@@ -1,5 +1,6 @@
 package my.konglog.tag;
 
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -15,15 +16,17 @@ public class AdminTagService {
     private final TagRepository tagRepository;
 
     /**
-     * 모든 태그의 이름. 이름순이다.
+     * 모든 태그와 태그마다 붙은 글 수. 이름순이다.
      *
-     * <p>초안에만 붙은 태그와 어느 글에도 붙지 않은 태그도 나온다. 에디터가 태그를 추천할 때 쓴다.
+     * <p>글 수에는 초안도 센다. 어느 글에도 붙지 않은 태그도 글 수 0으로 나온다. 에디터가 태그를 추천할 때 쓴다.
      */
     @Transactional(readOnly = true)
-    public AdminTagListResponse getAllTagNames() {
+    public AdminTagListResponse getAllTags() {
         // DB가 아니라 여기서 정렬한다. 글의 태그 순서와 같은 기준으로 맞추기 위해서다.
-        return new AdminTagListResponse(
-                tagRepository.findAll().stream().map(Tag::getName).sorted().toList());
+        List<AdminTagResponse> tags = tagRepository.findAllWithPostCount().stream()
+                .sorted(Comparator.comparing(AdminTagResponse::name))
+                .toList();
+        return new AdminTagListResponse(tags);
     }
 
     /**

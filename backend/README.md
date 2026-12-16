@@ -151,7 +151,7 @@ curl -b cookies.txt -X DELETE -H "X-CSRF-TOKEN: <토큰>" http://localhost:8080/
 | `POST /api/admin/posts/{id}/publish` | 게시 |
 | `POST /api/admin/posts/{id}/unpublish` | 게시 취소 |
 | `DELETE /api/admin/posts/{id}` | 삭제 |
-| `GET /api/admin/tags` | 전체 태그 이름. 초안에만 붙은 태그도 나옵니다 |
+| `GET /api/admin/tags` | 전체 태그의 이름(`name`)과 글 수(`postCount`). 이름순. 글 수는 초안도 세고, 어느 글에도 붙지 않은 태그는 0입니다 |
 
 - 초안은 제목만 있으면 저장됩니다. 게시하려면 제목, 슬러그, 요약, 본문이 모두 있어야 합니다.
 - 슬러그(글 주소에 쓰는 이름)는 영문 소문자, 숫자, 하이픈만 씁니다. 하이픈은 낱말 사이에 하나씩만 씁니다. 예: `first-post`
