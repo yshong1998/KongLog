@@ -29,3 +29,22 @@ const DATE_TIME_FORMAT = new Intl.DateTimeFormat("ko-KR", {
 export function formatDateTime(iso: string): string {
   return DATE_TIME_FORMAT.format(new Date(iso));
 }
+
+const TIME_FORMAT = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/**
+ * 방금 있었던 일의 시각을 짧게 적는다. 한국 시간으로 오늘이면 시각만, 아니면 날짜까지 적는다.
+ * 예: "15:20", "2026. 11. 26. 15:20"
+ * 지금 시각을 읽으므로 화면을 그리는 중이 아니라 버튼을 누른 뒤처럼 브라우저에서 일이 일어난 때에만 부른다.
+ */
+export function formatRecentTime(iso: string): string {
+  const today = DATE_FORMAT.format(new Date());
+  return formatDate(iso) === today
+    ? TIME_FORMAT.format(new Date(iso))
+    : formatDateTime(iso);
+}

@@ -66,6 +66,25 @@ export function PlusIcon() {
   );
 }
 
+/** 앞 화면으로 돌아가기 표시. 왼쪽 화살표다. */
+export function BackIcon() {
+  return (
+    <svg {...ICON_PROPS} className="shrink-0">
+      <path d="M19 12H5" />
+      <path d="M11 6l-6 6 6 6" />
+    </svg>
+  );
+}
+
+/** 저장하지 않은 변경 표시. 속이 찬 동그라미다. */
+export function DotIcon() {
+  return (
+    <svg {...ICON_PROPS} className="shrink-0">
+      <circle cx="12" cy="12" r="5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 /** 닫기 표시. 엑스다. */
 export function CloseIcon() {
   return (
