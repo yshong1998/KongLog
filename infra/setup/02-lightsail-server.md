@@ -116,6 +116,44 @@ Filesystem      Size  Used Avail Use% Mounted on
 
 `swapon --show`에는 아무것도 나오지 않았습니다. 스왑이 없다는 뜻입니다.
 
+### 다른 컴퓨터에서도 접속하게 키 더하기
+
+서버를 처음 만들 때는 하지 않습니다. 비밀 키 파일이 없는 컴퓨터에서도 접속하고 싶을 때 합니다. 키 파일을 복사해 옮기지 않고 컴퓨터마다 따로 만들면, 하나를 잃어버려도 그 키만 지우면 됩니다.
+
+콘솔에서 만든 키는 이미 떠 있는 서버에 저절로 들어가지 않습니다. 키는 짝으로 되어 있습니다. 비밀 키(`.pem` 파일)는 내 컴퓨터에 두고, 거기서 뽑은 공개 키 한 줄을 서버에 더해야 합니다.
+
+1. Lightsail 콘솔의 계정 화면에 있는 "SSH 키" 탭에서 시드니 지역의 키를 새로 만들고 `.pem` 파일을 내려받습니다. 만들 때 한 번만 받을 수 있습니다. `C:\Users\<계정>\.ssh\`에 둡니다.
+2. 서버의 터미널에서 지금 목록을 복사해 둡니다. 키 파일이 없으면 콘솔의 "SSH를 사용하여 연결"로 들어갑니다.
+
+   ```bash
+   cp ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak2
+   ```
+
+3. 내 컴퓨터의 PowerShell에서 돌립니다. `<파일 이름>`을 바꿉니다. `konglog-my-pc`는 어느 컴퓨터의 키인지 알아보는 이름입니다.
+
+   ```powershell
+   $key = "$HOME\.ssh\<파일 이름>.pem"
+   icacls $key /inheritance:r /grant:r "${env:USERNAME}:F"
+   "echo '$(ssh-keygen -y -f $key) konglog-my-pc' >> ~/.ssh/authorized_keys" | Set-Clipboard
+   ```
+
+   - 둘째 줄은 이 파일을 내 계정만 읽게 합니다. 다른 계정도 읽을 수 있으면 `WARNING: UNPROTECTED PRIVATE KEY FILE!`이 나오고 키를 쓰지 않습니다.
+   - 셋째 줄은 서버에서 돌릴 명령을 공개 키까지 채워 클립보드에 넣습니다. 화면에는 아무것도 나오지 않습니다.
+
+4. 다른 것을 복사하지 말고 바로 서버의 터미널에 붙여 넣습니다. `echo 'ssh-`로 시작하고 `>> ~/.ssh/authorized_keys`로 끝나는지 본 뒤 `Enter`를 누릅니다. **`>>`가 하나면 안 됩니다.** 사람이 쓰는 키와 배포용 키가 모두 지워집니다.
+5. 서버에서 `ssh-keygen -lf ~/.ssh/authorized_keys`를 돌려 `konglog-my-pc`가 한 줄 늘었는지 봅니다.
+6. 서버의 창을 닫지 않은 채로, 내 컴퓨터에서 접속해 봅니다. `ubuntu`가 나오면 됩니다.
+
+   ```powershell
+   ssh -i $key ubuntu@<고정 IP> whoami
+   ```
+
+처음 접속하는 주소라 `The authenticity of host ... can't be established`가 나올 수 있습니다. `This host key is known by the following other names/addresses`에 `konglog.my`가 함께 나오면 아는 서버이므로 `yes`를 넣습니다.
+
+키를 없앨 때는 `nano ~/.ssh/authorized_keys`로 그 이름이 붙은 줄만 지웁니다.
+
+2026-12-16에 윈도우 컴퓨터 한 대의 키를 더했고 6번에서 `ubuntu`가 나왔습니다. 한 사람이 하고 알려 준 것입니다. 1번의 화면은 보지 못했습니다. 키를 없애는 것은 해 보지 않았습니다.
+
 ## 5. 스왑 켜기
 
 스왑은 메모리가 모자랄 때 디스크의 일부를 메모리처럼 쓰는 것입니다. 2GB 서버에 네 가지를 올리므로, 메모리가 잠깐 넘칠 때 프로그램이 죽는 대신 느려지게 합니다.
