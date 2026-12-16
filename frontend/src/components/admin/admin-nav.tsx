@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { GuardedLink } from "@/components/admin/leave-guard";
 import { ADMIN_POSTS_PATH } from "@/lib/routes";
 
 /** 관리자 메뉴. 순서대로 보인다. 지금은 글 관리 하나다. 댓글 관리는 5단계에서 더한다. */
@@ -21,7 +21,7 @@ export function AdminNav() {
         const current =
           pathname === item.href || pathname.startsWith(`${item.href}/`);
         return (
-          <Link
+          <GuardedLink
             key={item.href}
             href={item.href}
             // 그 화면 자체일 때만 "page"다. 아래 화면에서는 이 메뉴에 속한다는 뜻의 "true"를 쓴다.
@@ -36,7 +36,7 @@ export function AdminNav() {
             }`}
           >
             {item.label}
-          </Link>
+          </GuardedLink>
         );
       })}
     </nav>

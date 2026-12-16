@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { AdminNav } from "@/components/admin/admin-nav";
+import { GuardedLink } from "@/components/admin/leave-guard";
 import { LogoutButton } from "@/components/admin/logout-button";
 import { SITE_NAME } from "@/lib/site";
 
@@ -12,24 +12,24 @@ export function AdminHeader() {
   return (
     <header className="border-b border-line">
       <div className="mx-auto flex max-w-admin flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
-        <Link href="/" className="flex min-h-11 items-center gap-2">
+        <GuardedLink href="/" className="flex min-h-11 items-center gap-2">
           <span
             aria-hidden="true"
             className="block size-4 rounded-pill border border-bean-deep bg-bean"
           />
           <span className="font-display text-wordmark">{SITE_NAME}</span>
-        </Link>
+        </GuardedLink>
         <span className="rounded-pill bg-surface-sunken px-4 py-1 text-small font-semibold">
           관리자
         </span>
         <AdminNav />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Link
+          <GuardedLink
             href="/"
             className="flex min-h-11 items-center text-small text-link underline"
           >
             블로그 보기
-          </Link>
+          </GuardedLink>
           <LogoutButton />
         </div>
       </div>

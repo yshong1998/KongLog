@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AdminHeader } from "@/components/admin/admin-header";
+import { LeaveGuardProvider } from "@/components/admin/leave-guard";
 import { ToastProvider } from "@/components/toast";
 import { requireAdmin } from "@/lib/admin";
 
@@ -35,10 +36,12 @@ async function AdminOnly({ children }: { children: React.ReactNode }) {
 
   return (
     // 짧은 알림은 로그아웃 버튼과 각 화면이 함께 쓴다. 그래서 상단 메뉴까지 감싼다.
-    // 본문의 폭은 각 화면이 정한다(AdminMain).
+    // 나가기 전에 묻는 장치도 상단 메뉴의 링크와 에디터가 함께 쓴다. 본문의 폭은 각 화면이 정한다(AdminMain).
     <ToastProvider>
-      <AdminHeader />
-      {children}
+      <LeaveGuardProvider>
+        <AdminHeader />
+        {children}
+      </LeaveGuardProvider>
     </ToastProvider>
   );
 }
