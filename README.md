@@ -8,7 +8,7 @@
 | --- | --- |
 | `frontend/` | 화면. Next.js 16, TypeScript, Tailwind CSS |
 | `backend/` | API 서버. Spring Boot 4.1, Java 25, PostgreSQL |
-| `infra/` | 실행 환경 설정. 지금은 로컬 개발용 DB만 있습니다 |
+| `infra/` | 실행 환경 설정. 로컬 개발용 DB, Docker 이미지, 서버용 구성, 서버를 만든 기록이 있습니다 |
 | `docs/` | 작업하며 배운 점 기록. 나중에 블로그 글이 됩니다 |
 | `.github/` | 자동 검사, 이슈 템플릿, 풀 리퀘스트 템플릿 |
 
