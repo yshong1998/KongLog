@@ -24,6 +24,7 @@ import {
   type Question,
 } from "@/components/admin/editor/editor-dialog";
 import { TagInput } from "@/components/admin/editor/tag-input";
+import { useImageUpload } from "@/components/admin/editor/use-image-upload";
 import {
   useAskBeforeLeave,
   type AskBeforeLeave,
@@ -80,6 +81,9 @@ const INVALID_MESSAGE: Record<PostField, string> = {
 const NOT_FOUND_MESSAGE = "글을 찾지 못했어요. 이미 삭제된 글일 수 있어요.";
 const LOGGED_OUT_MESSAGE =
   "로그인이 풀렸어요. 새 탭에서 로그인한 뒤 다시 시도해 주세요.";
+
+const UPLOADING_MESSAGE =
+  "이미지를 올리고 있어요. 다 올라간 뒤에 다시 시도해 주세요.";
 
 /** 처리 중인 일. 한 번에 하나만 한다. */
 type Task = "saving" | "publishing" | "unpublishing" | "reloading";
@@ -154,13 +158,20 @@ function EditorForm({
     }
   }, [focusRequest]);
 
+  const images = useImageUpload({
+    value: draft.content,
+    locked: readOnly,
+    onChange: (content) => change({ content }),
+  });
+
   const askBeforeLeave = useCallback<AskBeforeLeave>((proceed) => {
     // 저장하는 중이면 곧 끝난다. 끝나기 전에는 나가지 않는다.
     if (!working.current) {
       setQuestion({ kind: "leave", proceed });
     }
   }, []);
-  useAskBeforeLeave(dirty, askBeforeLeave);
+  // 올리는 중인 이미지도 아직 저장하지 않은 내용이다.
+  useAskBeforeLeave(dirty || images.uploading, askBeforeLeave);
 
   /** 입력을 바꾼다. 바꾼 칸의 오류와 "저장하지 못했어요"는 지운다. */
   function change(patch: Partial<Draft>) {
@@ -235,6 +246,11 @@ function EditorForm({
    */
   function requestSave(after: AfterSave, base = saved, overwrite = false) {
     if (working.current) {
+      return;
+    }
+    if (images.isUploading()) {
+      // 저장 버튼은 잠겨 있다. 나가기 전에 묻는 창에서 저장을 골랐을 때 여기로 온다.
+      showToast("failure", UPLOADING_MESSAGE);
       return;
     }
     const published = base?.status === "PUBLISHED";
@@ -406,7 +422,7 @@ function EditorForm({
   }
 
   function togglePublish() {
-    if (working.current) {
+    if (working.current || images.isUploading()) {
       return;
     }
     if (status === "PUBLISHED") {
@@ -437,7 +453,8 @@ function EditorForm({
         saveState={saveState}
         savedAt={savedAt}
         status={status}
-        locked={task !== null}
+        // 이미지를 올리는 동안 저장하면 그 이미지가 빠진 글이 저장된다.
+        locked={task !== null || images.uploading}
         statusTask={
           task === "publishing"
             ? "게시하고 있어요"
@@ -446,7 +463,11 @@ function EditorForm({
               : undefined
         }
         onTogglePublish={togglePublish}
-        onSave={() => requestSave({ kind: "stay" })}
+        onSave={() => {
+          if (!images.isUploading()) {
+            requestSave({ kind: "stay" });
+          }
+        }}
       />
 
       <main className="mx-auto flex w-full max-w-admin flex-1 flex-col gap-6 px-4 pt-6 pb-16">
@@ -565,6 +586,7 @@ function EditorForm({
           tab={bodyTab}
           readOnly={readOnly}
           error={errors.content}
+          images={images}
           onChange={(content) => change({ content })}
           onTabChange={setBodyTab}
         />

@@ -5,13 +5,18 @@ import {
   startTransition,
   useEffect,
   useId,
+  useRef,
   useState,
+  type ClipboardEvent,
+  type DragEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import type { ImageUpload } from "@/components/admin/editor/use-image-upload";
 import { FieldError, INPUT_BOX_CLASS } from "@/components/form-field";
-import { AlertIcon } from "@/components/icons";
+import { AlertIcon, ImageIcon, SpinnerIcon } from "@/components/icons";
 import { MarkdownBody } from "@/components/markdown/markdown-components";
+import { IMAGE_TYPES } from "@/lib/api";
 import type { PreviewResult, RenderPreview } from "@/lib/render-preview";
 
 /** 좁은 화면에서 보고 있는 쪽. 넓은 화면에서는 둘 다 보인다. */
@@ -123,6 +128,7 @@ export function BodyEditor({
   tab,
   readOnly,
   error,
+  images,
   onChange,
   onTabChange,
 }: {
@@ -135,10 +141,21 @@ export function BodyEditor({
   tab: BodyTab;
   readOnly: boolean;
   error: string | undefined;
+  images: ImageUpload;
   onChange: (value: string) => void;
   onTabChange: (tab: BodyTab) => void;
 }) {
+  const {
+    uploading,
+    upload,
+    textareaRef,
+    buttonRef,
+    onFocus,
+    onCompositionStart,
+    onCompositionEnd,
+  } = images;
   const titleId = useId();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const preview = usePreview(value, initialPreview, renderPreview);
   const errorId = `${id}-error`;
   const tabId = (name: BodyTab) => `${id}-tab-${name}`;
@@ -158,9 +175,41 @@ export function BodyEditor({
     document.getElementById(tabId(next))?.focus();
   }
 
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const { files, types } = event.clipboardData;
+    // 워드나 엑셀에서 복사한 글에는 그 글을 찍은 이미지가 딸려 온다. 그때는 글을 붙여 넣는다.
+    const copiedText = types.includes("text/plain") && types.includes("text/html");
+    if (files.length === 0 || copiedText) {
+      return;
+    }
+    event.preventDefault();
+    void upload([...files]);
+  }
+
+  /** 파일을 끌어 왔을 때만 받는다. 글을 끌어다 놓는 것은 브라우저에 맡긴다. */
+  function onDragOver(event: DragEvent<HTMLElement>) {
+    if (event.dataTransfer.types.includes("Files")) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = readOnly ? "none" : "copy";
+    }
+  }
+
+  function onDrop(event: DragEvent<HTMLElement>) {
+    if (event.dataTransfer.types.includes("Files")) {
+      // 막지 않으면 브라우저가 에디터를 떠나 그 파일을 연다.
+      event.preventDefault();
+      void upload([...event.dataTransfer.files]);
+    }
+  }
+
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-4">
-      <h2 id={titleId} className="text-h3">
+    <section
+      aria-labelledby={titleId}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      className="flex flex-wrap items-center gap-x-6 gap-y-4"
+    >
+      <h2 id={titleId} className="w-full text-h3 lg:w-auto lg:grow">
         본문
       </h2>
 
@@ -168,7 +217,7 @@ export function BodyEditor({
         role="tablist"
         aria-label="본문 보기 방식"
         onKeyDown={onTabKeyDown}
-        className="flex lg:hidden"
+        className="flex w-full lg:hidden"
       >
         {TABS.map(({ value: name, label }) => {
           const selected = tab === name;
@@ -195,7 +244,59 @@ export function BodyEditor({
         })}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* 좁은 화면에서 미리보기를 보고 있으면 넣을 자리가 보이지 않아서 숨긴다. */}
+      <div
+        className={`flex-wrap items-center gap-x-4 gap-y-2 lg:flex ${
+          tab === "input" ? "flex" : "hidden"
+        }`}
+      >
+        {/* 올리는 중에도 포커스를 잃지 않도록 disabled 대신 aria-disabled를 쓴다. */}
+        <button
+          ref={buttonRef}
+          type="button"
+          aria-disabled={readOnly || uploading}
+          onClick={() => {
+            if (!readOnly && !uploading) {
+              fileInputRef.current?.click();
+            }
+          }}
+          className="flex min-h-11 items-center justify-center gap-2 rounded-pill border border-line-strong bg-surface px-6 text-small font-semibold aria-disabled:border-line aria-disabled:bg-surface-sunken aria-disabled:text-ink-muted"
+        >
+          {uploading ? (
+            <>
+              <SpinnerIcon />
+              이미지를 올리고 있어요
+            </>
+          ) : (
+            <>
+              <ImageIcon />
+              이미지 올리기
+            </>
+          )}
+        </button>
+        <span className="text-small text-ink-muted">
+          끌어다 놓거나 붙여 넣어도 돼요.
+        </span>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={IMAGE_TYPES.join(",")}
+          multiple
+          hidden
+          onChange={(event) => {
+            const files = [...(event.target.files ?? [])];
+            // 비워 두지 않으면 같은 파일을 다시 골랐을 때 아무 일도 일어나지 않는다.
+            event.target.value = "";
+            void upload(files);
+          }}
+        />
+      </div>
+      {/* 버튼의 문구가 바뀐 것은 화면 낭독기가 읽지 않아서 따로 알린다. */}
+      <span role="status" className="sr-only">
+        {uploading ? "이미지를 올리고 있어요" : ""}
+      </span>
+
+      <div className="grid w-full gap-6 lg:grid-cols-2">
         <div
           id={panelId("input")}
           role="tabpanel"
@@ -209,6 +310,7 @@ export function BodyEditor({
             입력 (마크다운)
           </span>
           <textarea
+            ref={textareaRef}
             id={id}
             aria-label="본문 입력 (마크다운)"
             aria-invalid={error !== undefined}
@@ -218,6 +320,10 @@ export function BodyEditor({
             spellCheck={false}
             value={value}
             onChange={(event) => onChange(event.target.value)}
+            onPaste={onPaste}
+            onFocus={onFocus}
+            onCompositionStart={onCompositionStart}
+            onCompositionEnd={onCompositionEnd}
             className={`${INPUT_BOX_CLASS} min-h-105 grow resize-y p-4 font-mono text-code lg:min-h-130`}
           />
           {error !== undefined && <FieldError id={errorId} message={error} />}
