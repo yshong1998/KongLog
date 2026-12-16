@@ -47,7 +47,7 @@ export function CheckIcon() {
   );
 }
 
-/** 초안 표시. 연필이다. */
+/** 초안 표시와 글 수정 링크. 연필이다. */
 export function PencilIcon() {
   return (
     <svg {...ICON_PROPS} className="shrink-0">
