@@ -22,6 +22,7 @@ import {
   type PublishField,
 } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/date";
+import { clearPostCache } from "@/lib/post-cache";
 import { editPostPath } from "@/lib/routes";
 
 /** 상태 필터에서 고른 것. ALL은 전체다. */
@@ -68,6 +69,9 @@ const ACTIONS: Record<
     failed: "삭제하지 못했어요. 다시 시도해 주세요.",
   },
 };
+
+/** 동작은 끝났는데 독자 화면의 캐시를 비우지 못했을 때, 끝났다는 알림 뒤에 붙이는 문구. */
+const CACHE_LEFT_MESSAGE = "독자 화면에는 예전 내용이 한동안 보일 수 있어요.";
 
 /** 게시에 필요한 칸의 화면 이름. 이 순서대로 알린다. */
 const PUBLISH_FIELD_LABELS: [PublishField, string][] = [
@@ -133,14 +137,24 @@ export function AdminPosts({ posts }: { posts: AdminPostSummary[] }) {
 
     const { send, done, failed } = ACTIONS[action];
     const result = await send(post.id);
+    // 독자 화면에 남은 예전 글을 비운다. 다 비운 뒤에 끝났다고 알린다.
+    const cleared = result.ok && (await clearPostCache());
 
     sendingNow.current = false;
     setSending(false);
 
     if (result.ok) {
-      showToast("success", done);
+      if (cleared) {
+        showToast("success", done);
+      } else {
+        showToast("failure", `${done}. ${CACHE_LEFT_MESSAGE}`);
+      }
       refresh();
       return;
+    }
+    if (result.reason === "notFound" || result.reason === "failed") {
+      // 다른 곳에서 지웠거나, 응답만 받지 못했고 글은 바뀌었을 수 있다. 그때도 독자 화면에 예전 글이 남지 않게 비운다.
+      void clearPostCache();
     }
     switch (result.reason) {
       case "missingForPublish":
