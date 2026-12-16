@@ -66,7 +66,7 @@ Claude 세션을 역할별로 따로 실행해 협업한다. 어느 폴더에서
 
 - `frontend/`: Next.js 16 (App Router), TypeScript, Tailwind CSS
 - `backend/`: Spring Boot 4.1, Java 25, Gradle, PostgreSQL, Flyway
-- `infra/`: 실행 환경. 지금은 로컬 DB(`infra/local/compose.yaml`)만 있다
+- `infra/`: 실행 환경. 로컬 DB(`local/`), Docker 이미지(`docker/`), 서버용 구성(`server/`), 서버를 만든 기록(`setup/`)
 - `docs/`: 작업하며 배운 점 기록. 나중에 블로그 글이 된다
 - `cowork/`: 세션끼리 주고받는 요청 문서. 저장소에 올리지 않는다
 
