@@ -185,6 +185,9 @@ ghcr.io/yshong1998/konglog-backend:<커밋 번호>
 | `FRONTEND_IMAGE`, `BACKEND_IMAGE` | 띄울 이미지 이름. 내 컴퓨터에서는 직접 만든 이름(`konglog-frontend:local`), 서버에서는 위 "서버에서 쓸 이미지"의 이름과 커밋 번호 |
 | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | DB 이름과 계정. DB를 처음 띄울 때 이 값으로 만들어집니다. 로컬 개발용 값(`konglog`)을 서버에서 쓰지 않습니다 |
 | `DRAFT_API_TOKEN` | 초안 API(`/api/drafts`)를 부를 때 쓰는 토큰. 32자 이상. 없어도 서버는 뜨고, 초안 API만 모든 요청을 401로 거절합니다. 넣는 순서는 [초안 API 토큰](setup/07-draft-api-token.md)에 있습니다 |
+| `IMAGE_S3_BUCKET`, `IMAGE_S3_ACCESS_KEY`, `IMAGE_S3_SECRET_KEY` | 글에 넣을 이미지를 올리는 S3 버킷의 이름과 올리기 전용 접속 키. 하나라도 없으면 서버는 뜨고, 이미지 업로드만 503으로 거절합니다. 넣는 순서는 [이미지 보관과 전송](setup/08-image-storage.md)에 있습니다 |
+
+버킷의 지역(`IMAGE_S3_REGION`)은 비밀 값이 아니고 바뀌지 않아서 `compose.yaml`에 적어 두었습니다. 이미지 주소의 앞부분(`IMAGE_BASE_URL`)은 백엔드의 기본값(`https://images.konglog.my`)을 씁니다.
 
 `CORS_ALLOWED_ORIGINS`는 넣지 않습니다. 화면과 API가 같은 도메인이라 필요 없습니다.
 
@@ -571,6 +574,7 @@ docker compose -f infra/server/compose.yaml up -d
 5. [DB 백업](setup/05-db-backup.md): S3 버킷, 올리기 전용 권한, 타이머, 백업 확인, 복구 연습
 6. [관리자 계정](setup/06-admin-account.md): 비밀번호 해시 만들기, 서버의 DB에 접속하기, 계정 넣기, 확인
 7. [초안 API 토큰](setup/07-draft-api-token.md): 토큰 만들기, 서버와 내 컴퓨터에 두기, 확인, 바꾸기
+8. [이미지 보관과 전송](setup/08-image-storage.md): 이미지용 S3 버킷, CloudFront, `images.konglog.my` 연결, 올리기 전용 권한
 
 잃은 서버의 내용을 되살릴 때는 3번의 중간에 백업을 넣습니다. 위 "새 서버에 되살리기"에 있습니다. 이때 6번은 하지 않습니다. 관리자 계정이 백업에 들어 있습니다.
 
@@ -582,6 +586,7 @@ docker compose -f infra/server/compose.yaml up -d
 | --- | --- |
 | DB 계정과 비밀번호 | 서버의 `~/konglog/infra/server/.env` |
 | 초안 API 토큰 | 서버의 `~/konglog/infra/server/.env`와 내 컴퓨터의 `~/.konglog/draft-api-token`. 넣고 바꾸는 순서는 [초안 API 토큰](setup/07-draft-api-token.md)에 있습니다 |
+| 이미지 버킷 이름, 올리기 전용 접속 키 | 서버의 `~/konglog/infra/server/.env`. 넣고 바꾸는 순서는 [이미지 보관과 전송](setup/08-image-storage.md)에 있습니다 |
 | 배포 전용 접속 키 | GitHub 저장소의 Environment `production`의 secret `DEPLOY_SSH_KEY` |
 | 백업 버킷 이름, 올리기 전용 접속 키 | 서버의 `~/konglog/infra/server/backup.env` |
 | 백업 버킷 이름, 목록 보기 전용 접속 키 | GitHub 저장소의 secret `BACKUP_BUCKET`, `BACKUP_CHECK_ACCESS_KEY_ID`, `BACKUP_CHECK_SECRET_ACCESS_KEY` |
