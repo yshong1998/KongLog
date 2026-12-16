@@ -571,6 +571,7 @@ docker compose -f infra/server/compose.yaml up -d
 5. [DB 백업](setup/05-db-backup.md): S3 버킷, 올리기 전용 권한, 타이머, 백업 확인, 복구 연습
 6. [관리자 계정](setup/06-admin-account.md): 비밀번호 해시 만들기, 서버의 DB에 접속하기, 계정 넣기, 확인
 7. [초안 API 토큰](setup/07-draft-api-token.md): 토큰 만들기, 서버와 내 컴퓨터에 두기, 확인, 바꾸기
+8. [이미지 보관과 전송](setup/08-image-storage.md): 이미지용 S3 버킷, CloudFront, `images.konglog.my` 연결, 올리기 전용 권한
 
 잃은 서버의 내용을 되살릴 때는 3번의 중간에 백업을 넣습니다. 위 "새 서버에 되살리기"에 있습니다. 이때 6번은 하지 않습니다. 관리자 계정이 백업에 들어 있습니다.
 
