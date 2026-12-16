@@ -57,6 +57,8 @@ services:
       DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:?POSTGRES_DB를 .env에 넣는다}
       DB_USERNAME: ${POSTGRES_USER:?POSTGRES_USER를 .env에 넣는다}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD를 .env에 넣는다}
+      # 초안 API(/api/drafts)를 부를 때 쓰는 토큰. 없거나 비어 있어도 배포는 되고, 초안 API만 모든 요청을 401로 거절한다.
+      DRAFT_API_TOKEN: ${DRAFT_API_TOKEN:-}
       # 힙(객체를 담는 공간)과 그 밖의 공간에 각각 상한을 둔다. 힙만 막으면 전체는 더 커진다.
       JAVA_TOOL_OPTIONS: >-
         -Xmx256m
