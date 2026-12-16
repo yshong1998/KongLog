@@ -34,6 +34,16 @@ dependencies {
     // 3.2.x는 Spring Boot 4.2에 맞춰 만들어져, 넣으면 Spring Boot 모듈 일부만 4.2로 올라가 버전이 섞인다.
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1'
 
+    // 이미지를 S3(AWS의 파일 보관소)에 올린다. Spring Boot가 버전을 관리하지 않아서 AWS의 버전 목록을 따로 건다.
+    implementation platform('software.amazon.awssdk:bom:2.61.1')
+    implementation('software.amazon.awssdk:s3') {
+        // 기본으로 딸려 오는 통신 부품은 쓰지 않는다. 이미지를 가끔 하나씩 올리는 데에는 아래의 가벼운 것으로 충분하다.
+        exclude group: 'software.amazon.awssdk', module: 'netty-nio-client'
+        exclude group: 'software.amazon.awssdk', module: 'apache-client'
+        exclude group: 'software.amazon.awssdk', module: 'apache5-client'
+    }
+    implementation 'software.amazon.awssdk:url-connection-client'
+
     // Lombok은 컴파일할 때만 쓴다. 쓰는 범위는 CLAUDE.md의 "코드 규칙"에 있다.
     compileOnly 'org.projectlombok:lombok'
     // annotationProcessor는 implementation의 버전 목록을 물려받지 않아 따로 걸어 준다.
@@ -57,6 +67,10 @@ tasks.named('test') {
     // 터미널에 정해 둔 초안 API 토큰도 테스트에 들어오지 않게 한다.
     // "토큰이 없으면 초안 API의 모든 요청을 거부한다"는 테스트가 변수가 없을 때의 기본값을 확인한다.
     environment.remove('DRAFT_API_TOKEN')
+    // 이미지를 올릴 S3의 설정값도 들어오지 않게 한다. 들어오면 테스트가 진짜 S3에 올릴 수 있다.
+    ['IMAGE_S3_BUCKET', 'IMAGE_S3_REGION', 'IMAGE_S3_ACCESS_KEY', 'IMAGE_S3_SECRET_KEY', 'IMAGE_BASE_URL'].each {
+        environment.remove(it)
+    }
 }
 
 tasks.named('bootRun') {
@@ -67,4 +81,10 @@ tasks.named('bootRun') {
     systemProperty 'server.servlet.session.cookie.secure', System.getenv('SESSION_COOKIE_SECURE') ?: 'false'
     // API 문서를 브라우저로 보는 화면(/api/docs/ui)은 로컬에서만 켠다. 기본값은 꺼짐이다(application.yaml).
     systemProperty 'springdoc.swagger-ui.enabled', 'true'
+    // 로컬에서는 이미지를 S3 대신 이 폴더에 저장하고, 백엔드가 그 파일을 직접 보여 준다.
+    // S3 설정값을 넣고 띄우면 로컬에서도 S3에 올린다. 배포 환경은 bootRun을 쓰지 않으니 이 폴더를 쓰는 일이 없다.
+    if (!System.getenv('IMAGE_S3_BUCKET')) {
+        systemProperty 'konglog.image.local-dir', file('local-images').absolutePath
+        systemProperty 'konglog.image.base-url', "http://localhost:${System.getenv('SERVER_PORT') ?: '8080'}/local-images"
+    }
 }
