@@ -40,7 +40,14 @@ docker compose -f infra/local/compose.yaml exec -T db psql -U konglog -d konglog
 
 관리자 계정은 DB에 직접 넣습니다. 서버에는 계정을 만들거나 관리자 권한을 주는 기능이 없습니다. 서버를 한 번 실행해 테이블이 만들어진 뒤에 합니다.
 
-1. 비밀번호를 해시(복원할 수 없게 바꾼 값)로 바꿉니다. 비밀번호를 두 번 묻고, 입력한 글자는 화면에 보이지 않습니다.
+해시(비밀번호를 복원할 수 없게 바꾼 값)는 그냥 넣으면 두 곳에 기록으로 남습니다. 아래 순서는 두 곳을 모두 막습니다.
+
+| 남는 곳 | 남는 것 | 막는 방법 |
+| --- | --- | --- |
+| DB 로그(`docker logs`) | `insert`나 `update`가 실패하면 그 문장과 넣으려던 줄이 해시째 남습니다 | 3번의 `set log_min_messages = panic;` |
+| 컨테이너 안의 `psql` 입력 기록(`/root/.psql_history`) | 접속한 화면에서 친 문장이 남습니다 | 2번의 `HISTFILE` 옵션. 4번과 5번처럼 `\prompt`로 넣은 값은 이 옵션이 없어도 남지 않습니다 |
+
+1. 비밀번호를 해시로 바꿉니다. 비밀번호를 두 번 묻고, 입력한 글자는 화면에 보이지 않습니다.
 
    ```bash
    docker run --rm -it httpd:2.4-alpine htpasswd -nBC 10 admin
@@ -48,52 +55,78 @@ docker compose -f infra/local/compose.yaml exec -T db psql -U konglog -d konglog
 
    `admin:$2y$10$...` 한 줄이 나옵니다. `admin:` 뒤의 `$2y$`부터 끝까지가 해시입니다. `admin`은 이 도구가 요구하는 자리 채우기라서 쓰이지 않습니다.
 
-2. 저장소 루트에서 DB에 접속합니다.
+   비밀번호는 앞의 72바이트까지만 쓰입니다. 영문과 숫자는 72자, 한글은 한 글자가 3바이트라 24자입니다. 더 길게 지어도 경고가 없고, 72바이트 뒤의 글자는 틀리게 넣어도 로그인됩니다.
 
-   ```bash
-   docker compose -f infra/local/compose.yaml exec db psql -U konglog -d konglog
+2. 저장소 루트에서 DB에 접속합니다. 윈도우에서는 PowerShell에서 실행합니다. Git Bash는 `/dev/null`을 `nul`로 바꿔 넘겨서, 입력 기록이 꺼지지 않고 컨테이너 안의 `nul`이라는 파일에 남습니다.
+
+   ```powershell
+   docker compose -f infra/local/compose.yaml exec db psql -U konglog -d konglog --set=HISTFILE=/dev/null
    ```
 
-3. 접속한 화면에서 계정을 넣습니다. 해시 앞에 `{bcrypt}`를 붙입니다.
+   아래 3~6번은 접속한 화면에서 **한 번에 한 줄씩** 넣습니다. 여러 줄을 한꺼번에 붙여 넣으면 `\prompt`가 다음 줄을 값으로 받습니다.
+
+3. 실패한 문장이 DB 로그에 남지 않게 합니다. 지금 접속에만 적용되므로 다시 접속하면 다시 실행합니다.
 
    ```sql
-   insert into member (email, password_hash, is_admin)
-   values ('내 이메일', '{bcrypt}$2y$10$...', true);
+   set log_min_messages = panic;
    ```
 
-- 해시는 2번으로 접속한 화면 안에서 붙여 넣습니다. 터미널 명령 줄에 직접 쓰면 `$` 뒤의 글자를 터미널이 다른 값으로 바꿉니다.
+4. 이메일을 넣습니다. 실행하면 `이메일:`이 나오고, 그 뒤에 입력한 값을 `email`이라는 이름으로 기억합니다.
+
+   ```
+   \prompt '이메일: ' email
+   ```
+
+5. 같은 방법으로 해시를 넣습니다. `해시:` 뒤에 1번의 해시를 붙여 넣습니다. `admin:`은 빼고 `$2y$`부터 넣습니다.
+
+   ```
+   \prompt '해시: ' hash
+   ```
+
+6. 계정을 넣습니다. 4번과 5번에서 넣은 값이 들어가므로 고치지 않고 그대로 실행합니다. `INSERT 0 1`이 나오면 된 것입니다.
+
+   ```sql
+   insert into member (email, password_hash, is_admin) values (:'email', '{bcrypt}' || :'hash', true);
+   ```
+
+- 해시를 터미널 명령 줄에 직접 쓰지 않습니다. 터미널의 명령 기록에 남고, `$` 뒤의 글자를 터미널이 다른 값으로 바꿉니다.
+- 6번이 실패하면 화면에는 해시가 든 줄(`Failing row contains ...`)이 나옵니다. 화면을 다른 곳에 옮기지 않습니다.
 - 비밀번호 원문은 어디에도 적지 않습니다. 저장소, 이슈, 문서에 넣지 않습니다.
 - 이메일은 대소문자를 구분하지 않습니다. 대소문자만 다른 이메일로는 계정을 하나 더 만들 수 없습니다.
 - 이메일에 앞뒤 공백, 탭, 줄바꿈이 섞여 있으면 DB가 받지 않습니다. 그런 이메일로는 로그인할 수 없기 때문입니다.
 
 ### 비밀번호나 관리자 여부를 바꿀 때, 계정을 지울 때
 
-`member`를 바꾼 다음에 그 이메일의 세션을 지웁니다. 둘 다 위의 2번으로 접속한 화면에서 합니다.
+`member`를 바꾼 다음에 그 이메일의 세션을 지웁니다. 실패한 `update`도 해시를 DB 로그에 남기므로 계정을 만들 때와 같은 순서로 접속합니다.
 
-1. 하려는 일의 명령을 실행합니다.
+1. 위의 2~4번을 합니다. 비밀번호를 바꿀 때는 1번으로 새 해시를 만들어 5번까지 합니다.
+
+2. 하려는 일의 명령 **하나만** 실행합니다.
 
    ```sql
-   -- 비밀번호 바꾸기. 해시는 위의 1번을 다시 해서 만듭니다.
-   update member set password_hash = '{bcrypt}$2y$10$...' where lower(email) = lower('내 이메일');
+   -- 비밀번호 바꾸기
+   update member set password_hash = '{bcrypt}' || :'hash' where lower(email) = lower(:'email');
 
    -- 관리자 여부 바꾸기
-   update member set is_admin = false where lower(email) = lower('내 이메일');
+   update member set is_admin = false where lower(email) = lower(:'email');
 
    -- 계정 지우기
-   delete from member where lower(email) = lower('내 이메일');
+   delete from member where lower(email) = lower(:'email');
    ```
 
-2. 그 이메일로 로그인해 있던 세션을 모두 지웁니다.
+   `UPDATE 1`이나 `DELETE 1`이 나오면 된 것입니다. `0`이면 그 이메일의 계정이 없는 것이니 위의 4번부터 다시 합니다.
+
+3. 그 이메일로 로그인해 있던 세션을 모두 지웁니다.
 
    ```sql
-   delete from spring_session where lower(principal_name) = lower('내 이메일');
+   delete from spring_session where lower(principal_name) = lower(:'email');
    ```
 
-- 2번을 빠뜨리면 이미 로그인한 세션이 그대로 살아 있습니다. 세션에는 로그인하던 순간의 정보(이메일, 관리자 여부)가 담기고, 그 뒤로는 `member`를 다시 보지 않기 때문입니다. 예전 비밀번호로 로그인한 세션도, 관리자였을 때의 세션도, 지운 계정의 세션도 계속 쓸 수 있습니다.
+- 3번을 빠뜨리면 이미 로그인한 세션이 그대로 살아 있습니다. 세션에는 로그인하던 순간의 정보(이메일, 관리자 여부)가 담기고, 그 뒤로는 `member`를 다시 보지 않기 때문입니다. 예전 비밀번호로 로그인한 세션도, 관리자였을 때의 세션도, 지운 계정의 세션도 계속 쓸 수 있습니다.
 - 기다려도 끝나지 않습니다. 세션은 요청이 올 때마다 14일씩 늘어납니다.
-- 세션 쿠키가 새어 나갔다고 의심해서 비밀번호를 바꾸는 경우에 특히 2번이 필요합니다. 비밀번호만 바꾸면 새어 나간 쿠키는 계속 쓸 수 있습니다.
+- 세션 쿠키가 새어 나갔다고 의심해서 비밀번호를 바꾸는 경우에 특히 3번이 필요합니다. 비밀번호만 바꾸면 새어 나간 쿠키는 계속 쓸 수 있습니다.
 - 순서를 지킵니다. 세션을 먼저 지우면 `member`를 바꾸기 전까지 예전 비밀번호로 다시 로그인할 수 있습니다.
-- 2번을 하면 그 이메일로 로그인해 있던 브라우저가 모두 로그아웃됩니다. 전에 받은 쿠키로 `/api/auth/me`를 부르면 401입니다. 다시 로그인하면 됩니다.
+- 3번을 하면 그 이메일로 로그인해 있던 브라우저가 모두 로그아웃됩니다. 전에 받은 쿠키로 `/api/auth/me`를 부르면 401입니다. 다시 로그인하면 됩니다.
 
 ## 로그인 확인하기
 
