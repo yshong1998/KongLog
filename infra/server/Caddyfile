@@ -4,7 +4,8 @@
 #   SITE_DOMAIN=localhost  → 내 컴퓨터용. Caddy가 직접 만든 인증서를 쓴다(브라우저가 경고한다).
 #   SITE_DOMAIN=konglog.my → 서버용. 공인 인증서를 발급받는다.
 # http://로 들어온 요청은 Caddy가 https://로 넘긴다.
-# 공개 전까지 모든 응답에 검색엔진 수집 금지 표시를 붙인다. 환경 변수 BLOCK_SEARCH_ENGINES로 끈다.
+# 환경 변수 BLOCK_SEARCH_ENGINES가 false가 아니면 모든 응답에 검색엔진 수집 금지 표시를 붙인다.
+# 서버는 2026-12-23에 블로그를 공개하면서 false로 바꿨다. 내 컴퓨터에서 띄울 때는 막힌 채로 둔다.
 
 {$SITE_DOMAIN} {
 	encode zstd gzip
