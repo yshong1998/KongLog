@@ -119,7 +119,7 @@ sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" infr
 | `<계정 이름>` | 직접 정합니다. 영문 소문자로 시작하고 영문 소문자, 숫자, 밑줄만 씁니다. 로컬 개발용인 `konglog`와 PostgreSQL 기본 관리자인 `postgres`는 쓰지 않습니다 |
 | 비밀번호 | 마지막 줄의 `openssl rand -hex 24`가 무작위 48자를 만들어 파일에 바로 넣습니다. 화면에 나오지 않습니다 |
 
-- `BLOCK_SEARCH_ENGINES=true`와 `POSTGRES_DB=konglog`는 예시 파일의 값 그대로 둡니다.
+- `BLOCK_SEARCH_ENGINES=true`와 `POSTGRES_DB=konglog`는 예시 파일의 값 그대로 둡니다. 블로그를 공개한 뒤(2026-12-23)에 서버를 다시 만드는 것이라면, 글이 보이는 것까지 확인한 다음 [9. 검색엔진 등록](09-search-engine-registration.md)의 1번으로 차단을 풉니다.
 - 계정 이름과 비밀번호는 DB를 처음 띄울 때만 적용됩니다. 띄운 뒤에 `.env`만 고치면 DB는 옛 값을 그대로 쓰고, 백엔드만 새 값으로 접속하려다 실패합니다. 띄우기 전에 정합니다.
 - 비밀번호를 서버 밖에 따로 적어 두지 않았습니다. DB 포트를 밖에 열지 않아 서버 안의 백엔드만 이 값을 씁니다. 서버가 통째로 사라지면 DB도 함께 사라지므로, 그때는 새 비밀번호로 DB를 만들고 백업으로 데이터를 되살립니다.
 - 서버에서 `.env`를 지우면 비밀번호를 다시 알 수 없습니다. `git pull`은 이 파일을 건드리지 않습니다.
