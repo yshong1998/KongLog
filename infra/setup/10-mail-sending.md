@@ -209,6 +209,8 @@ SES의 도메인 화면을 새로 고칩니다. 세 곳이 아래처럼 바뀌�
 2. "Account-level settings"에서 "Suppression list"가 "Enabled"이고, "Suppression reasons"에 반송(Bounces)과 신고(Complaints)가 둘 다 있는지 봅니다.
 3. 아니면 "Edit"를 눌러 "Enabled"를 켜고 둘 다 고른 뒤 "Save changes"를 누릅니다.
 
+한국어 화면에서는 "Enabled"가 "활성화됨", 이유가 "반송 및 수신 거부"로 나옵니다. "수신 거부"가 신고(Complaints)입니다.
+
 - 2019-11-25 뒤에 SES를 쓰기 시작한 계정은 처음부터 둘 다 켜져 있다고 AWS 문서에 적혀 있습니다. 보기만 하면 됩니다.
 - 목록에 있는 주소로 보내면 SES는 받았다고 답하고 실제로는 보내지 않습니다. 하루 한도에서는 한 통으로 셉니다.
 - 반송과 신고의 비율은 왼쪽 메뉴의 "Reputation metrics"에서 봅니다.
@@ -220,7 +222,7 @@ SES의 도메인 화면을 새로 고칩니다. 세 곳이 아래처럼 바뀌�
 ### 받을 주소 등록하기
 
 1. "Configuration" → "Identities" → "Create identity"를 누릅니다.
-2. "Identity type"에서 "Email address"를 고르고 내 메일 주소를 넣은 뒤 "Create identity"를 누릅니다.
+2. "Identity type"에서 "Email address"를 고르고 내 메일 주소를 넣은 뒤 "Create identity"를 누릅니다. 아래의 "기본 구성 세트 할당"(Assign a default configuration set)과 "테넌트에 할당"은 체크하지 않습니다. 둘 다 쓰지 않는 기능입니다.
 3. 5분 안에 AWS가 보낸 확인 메일이 옵니다. 제목은 "Amazon Web Services - Email Address Verification Request in region ..."입니다. 메일의 링크를 누릅니다. 링크는 24시간 뒤에 만료됩니다.
 4. 목록에서 그 주소의 "Identity status"가 "Verified"인지 봅니다.
 
@@ -251,6 +253,8 @@ SES의 도메인 화면을 새로 고칩니다. 세 곳이 아래처럼 바뀌�
    | SPF | `PASS` |
    | DKIM | `PASS`, 도메인 `konglog.my` |
    | DMARC | `PASS` |
+
+   Outlook에서는 메일을 열고 점 세 개 → "보기" → "메시지 세부 정보 보기"로 머리말을 엽니다. 메뉴 이름은 기억으로 적었습니다.
 
    다른 메일 서비스에서는 메일의 머리말(헤더)에서 `Authentication-Results`로 시작하는 줄을 찾습니다. `spf=pass`와 `smtp.mailfrom=`에 `mail.konglog.my`, `dkim=pass`와 `header.i=@konglog.my`(또는 `header.d=konglog.my`), `dmarc=pass`가 있으면 됩니다.
 
@@ -474,6 +478,11 @@ no-reply 주소로 보내기: 됨
 | 같은 여섯 개 | 내 컴퓨터, `1.1.1.1` | 같습니다 |
 | 원래 있던 레코드 | 내 컴퓨터, `1.1.1.1` | `konglog.my`의 A 레코드와 `images`의 CNAME이 그대로입니다 |
 | SES의 도메인 화면 | AWS 콘솔(한국어) | 세 상태가 "확인됨", "성공", "성공"으로 바뀌었습니다. 레코드를 넣은 날 안에 바뀌었고, 걸린 시간은 재지 않았습니다 |
+| 3번의 발송 금지 목록 | AWS 콘솔(한국어) | 처음부터 "활성화됨"이 켜져 있고, 금지 이유는 "반송 및 수신 거부"였습니다. 바꾼 것이 없습니다 |
+| 4번의 시험 메일 (`no-reply@konglog.my`에서 학교의 Outlook 계정으로) | AWS 콘솔, 받은 메일함 | 받은편지함에 왔습니다. 머리말의 SPF, DKIM, DMARC가 모두 `pass`였습니다. 각 줄에 적힌 도메인은 적어 두지 않았습니다 |
+
+- 받을 주소를 등록하는 화면에 "기본 구성 세트 할당"과 "테넌트에 할당" 체크박스가 있었습니다. 문서를 쓸 때는 몰랐던 칸이고, 둘 다 체크하지 않았습니다.
+- Gmail로는 시험하지 않았습니다.
 
 ## 참고한 문서
 
