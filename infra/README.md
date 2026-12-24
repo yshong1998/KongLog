@@ -187,7 +187,16 @@ ghcr.io/yshong1998/konglog-backend:<커밋 번호>
 | `DRAFT_API_TOKEN` | 초안 API(`/api/drafts`)를 부를 때 쓰는 토큰. 32자 이상. 없어도 서버는 뜨고, 초안 API만 모든 요청을 401로 거절합니다. 넣는 순서는 [초안 API 토큰](setup/07-draft-api-token.md)에 있습니다 |
 | `IMAGE_S3_BUCKET`, `IMAGE_S3_ACCESS_KEY`, `IMAGE_S3_SECRET_KEY` | 글에 넣을 이미지를 올리는 S3 버킷의 이름과 올리기 전용 접속 키. 하나라도 없으면 서버는 뜨고, 이미지 업로드만 503으로 거절합니다. 넣는 순서는 [이미지 보관과 전송](setup/08-image-storage.md)에 있습니다 |
 
+| `MAIL_SES_ACCESS_KEY`, `MAIL_SES_SECRET_KEY` | 메일을 보내는 SES(AWS의 메일 발송 서비스)의 보내기 전용 접속 키. 지금은 서버에 넣어 두기만 하고 백엔드에 넘기지 않습니다. 없어도 네 가지가 모두 뜹니다. 이름은 이메일 가입을 만들 때 바뀔 수 있습니다. 넣는 순서는 [메일 발송 준비](setup/10-mail-sending.md)에 있습니다 |
+
 버킷의 지역(`IMAGE_S3_REGION`)은 비밀 값이 아니고 바뀌지 않아서 `compose.yaml`에 적어 두었습니다. 이미지 주소의 앞부분(`IMAGE_BASE_URL`)은 백엔드의 기본값(`https://images.konglog.my`)을 씁니다.
+
+메일에 쓰는 값 가운데 비밀이 아닌 것은 이렇게 정해 두었습니다. 백엔드에 넘기는 방법은 이메일 가입을 만들 때 정합니다.
+
+| 항목 | 값 |
+| --- | --- |
+| SES의 리전 | 시드니(`ap-southeast-2`) |
+| 보내는 주소 | `no-reply@konglog.my`. 접속 키의 권한이 이 주소로만 보내게 묶여 있습니다 |
 
 `CORS_ALLOWED_ORIGINS`는 넣지 않습니다. 화면과 API가 같은 도메인이라 필요 없습니다.
 
@@ -579,6 +588,7 @@ docker compose -f infra/server/compose.yaml up -d
 7. [초안 API 토큰](setup/07-draft-api-token.md): 토큰 만들기, 서버와 내 컴퓨터에 두기, 확인, 바꾸기
 8. [이미지 보관과 전송](setup/08-image-storage.md): 이미지용 S3 버킷, CloudFront, `images.konglog.my` 연결, 올리기 전용 권한
 9. [검색엔진 등록](setup/09-search-engine-registration.md): 수집 차단 풀기, 구글 서치 콘솔과 네이버 서치어드바이저의 주인 확인, 사이트맵 내기
+10. [메일 발송 준비](setup/10-mail-sending.md): SES에 도메인 등록, 가비아의 메일 인증 레코드, 시험 메일, 발송 제한 해제 신청, 보내기 전용 권한
 
 잃은 서버의 내용을 되살릴 때는 3번의 중간에 백업을 넣습니다. 위 "새 서버에 되살리기"에 있습니다. 이때 6번은 하지 않습니다. 관리자 계정이 백업에 들어 있습니다.
 
@@ -591,6 +601,7 @@ docker compose -f infra/server/compose.yaml up -d
 | DB 계정과 비밀번호 | 서버의 `~/konglog/infra/server/.env` |
 | 초안 API 토큰 | 서버의 `~/konglog/infra/server/.env`와 내 컴퓨터의 `~/.konglog/draft-api-token`. 넣고 바꾸는 순서는 [초안 API 토큰](setup/07-draft-api-token.md)에 있습니다 |
 | 이미지 버킷 이름, 올리기 전용 접속 키 | 서버의 `~/konglog/infra/server/.env`. 넣고 바꾸는 순서는 [이미지 보관과 전송](setup/08-image-storage.md)에 있습니다 |
+| 메일 보내기 전용 접속 키 | 서버의 `~/konglog/infra/server/.env`. 넣고 바꾸는 순서는 [메일 발송 준비](setup/10-mail-sending.md)에 있습니다 |
 | 배포 전용 접속 키 | GitHub 저장소의 Environment `production`의 secret `DEPLOY_SSH_KEY` |
 | 백업 버킷 이름, 올리기 전용 접속 키 | 서버의 `~/konglog/infra/server/backup.env` |
 | 백업 버킷 이름, 목록 보기 전용 접속 키 | GitHub 저장소의 secret `BACKUP_BUCKET`, `BACKUP_CHECK_ACCESS_KEY_ID`, `BACKUP_CHECK_SECRET_ACCESS_KEY` |
