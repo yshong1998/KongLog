@@ -280,39 +280,86 @@ SES의 도메인 화면을 새로 고칩니다. 세 곳이 아래처럼 바뀌�
 
 4. "Submit request"를 누릅니다.
 
-2026-12-24에 신청할 때는 쓰임새를 적는 칸이 없었습니다. AWS가 메일로 더 물어보면 아래를 씁니다. 보낸 날에 사실이 아닌 곳이 있으면 고쳐서 씁니다.
+2026-12-24에 신청할 때는 쓰임새를 적는 칸이 없었습니다. 접수하고 얼마 뒤 AWS의 자동 검토가 메일로 여섯 가지를 더 물었습니다: 사이트 주소, 메일의 종류, 보내는 양, 받는 사람을 어떻게 모으는지, 반송과 신고를 어떻게 처리하는지, 보낼 메일의 예. 메일의 제목은 "RE:[CASE 번호] SES: Production Access"입니다.
+
+- 이 메일에는 답장을 보낼 수 없습니다. 메일 아래의 링크로 AWS Support Center의 그 케이스에 들어가 거기서 답합니다.
+- 한 번에 빠짐없이 답합니다. 아래 글을 씁니다. 보내는 날에 사실이 아닌 곳이 있으면 고쳐서 씁니다.
 
 ```
-KongLog (https://konglog.my) is a personal tech blog run by one developer.
-I am adding member sign-up so that readers can leave comments, and I need
-to send two kinds of transactional email:
+Hello,
 
-1. Email address verification: sent once when a person signs up with their
-   email address. The sign-up is completed only after they open the link.
-2. Password reset: sent when a registered member requests it. The link
-   expires in 30 minutes and can be used once. Requests for addresses that
-   are not registered do not send any email.
+Thank you for reviewing my request. Here are the details.
 
-Recipients: only people who typed their own address into the sign-up or
-password reset form on the site. I do not send marketing or bulk email,
-and I do not use purchased or imported lists.
+1. Website URL
+https://konglog.my
+KongLog is a personal tech blog run by one developer. The site is live and
+publishes blog posts. I am now building member sign-up so that readers can
+leave comments, and I need SES to send the emails below.
 
-Volume: fewer than 50 emails per day expected, sent one at a time.
+2. Email type
+Transactional only. There are two kinds:
+- Email address verification: sent once when a person signs up with their
+  email address. The sign-up is completed only after they open the link.
+- Password reset: sent when a registered member requests it. The link
+  expires in 30 minutes and can be used once.
+I do not send marketing email, newsletters, or promotions.
 
-Sender: no-reply@konglog.my. The domain is verified in SES (ap-southeast-2)
-with Easy DKIM, a custom MAIL FROM domain for SPF, and a DMARC record.
+3. Volume
+Fewer than 50 emails per day (under 1,500 per month). Each email is sent
+one at a time, at the moment a person signs up or requests a reset.
 
-Bounces and complaints: the account-level suppression list is enabled for
-both bounces and complaints, so SES does not send again to an address that
-bounced or complained. I check the bounce and complaint rates on the SES
-reputation metrics page.
+4. Recipient source
+There is no mailing list. An email is sent only to the address a person
+types into the sign-up form or the password reset form on the site, and
+only at that moment. Password reset emails go only to addresses that are
+already registered. I do not use purchased, rented, or imported lists.
 
-Unsubscribe: these emails are sent only in response to the recipient's own
-action, so there is no mailing list. Members can delete their account on
-the site.
+5. Bounce and complaint handling
+- The account-level suppression list is enabled for both bounces and
+  complaints, so SES does not send again to an address that bounced or
+  complained.
+- A sign-up is completed only after the verification link is opened, so an
+  address that bounces never becomes a member and receives no other email.
+- I check the bounce and complaint rates on the SES reputation metrics
+  page, and I will stop sending and investigate if either rate rises.
+
+6. Sample email
+The emails will be written in Korean. English translations:
+
+(a) Email address verification
+From: KongLog <no-reply@konglog.my>
+Subject: [KongLog] Please verify your email address
+
+Hello,
+Thank you for signing up for KongLog.
+Open the link below to verify your email address and complete your sign-up.
+https://konglog.my/<verification link>
+This link expires in 24 hours.
+If you did not sign up for KongLog, you can ignore this email.
+
+(b) Password reset
+From: KongLog <no-reply@konglog.my>
+Subject: [KongLog] Reset your password
+
+Hello,
+We received a request to reset your KongLog password.
+Open the link below to set a new password.
+https://konglog.my/<password reset link>
+This link expires in 30 minutes and can be used once.
+If you did not request this, you can ignore this email. Your password will
+not change.
+
+7. Verified identity
+The domain konglog.my is verified in ap-southeast-2 with Easy DKIM, a
+custom MAIL FROM domain (mail.konglog.my) for SPF, and a DMARC record. A
+test email from no-reply@konglog.my was delivered to the inbox and passed
+SPF, DKIM, and DMARC.
+
+Thank you.
 ```
 
-- 이 글의 내용은 기획 문서 "기능 명세" 탭의 "회원"에서 가져왔습니다(2026-12-24). 회원 가입은 아직 만들기 전이라 "I am adding"으로 적었습니다.
+- 이 글의 내용은 기획 문서 "기능 명세" 탭의 "회원"에서 가져왔습니다(2026-12-24). 회원 가입은 아직 만들기 전이라 "I am now building"으로 적었습니다.
+- 메일의 예는 실제 문안이 아닙니다. 문안은 이메일 가입을 만들 때 정합니다. 인증 링크의 24시간은 기획 문서에 안으로 적힌 값입니다.
 - 승인을 기다리지 않습니다. 결과가 나오면 이슈 #124에 댓글로 남기고 "한 기록"에 적습니다.
 - 거절되면 닫힌 이슈를 다시 열지 않고 새 이슈로 다룹니다.
 
@@ -490,6 +537,7 @@ no-reply 주소로 보내기: 됨
 - 무료 플랜 계정에서 신청이 접수됐습니다.
 - 양식에 쓰임새를 적는 칸이 없었습니다. 준비한 영문 글은 내지 않았습니다.
 - 접수한 뒤 화면 위쪽에 "프로덕션 액세스 요청을 제출했습니다. 요청의 세부 정보를 검토하는 데 최대 96시간이 걸릴 수 있습니다."가 나왔습니다.
+- 같은 날 AWS가 메일로 여섯 가지를 더 물었습니다. 자동 검토의 답이고, 승인도 거절도 아닙니다.
 - 결과는 아직 나오지 않았습니다. 나오면 이슈 #124에 댓글로 남깁니다.
 
 같은 날 6번을 했습니다. 사용자 `konglog-mail-send`와 정책 `send-from-no-reply-only`를 만들고, 접속 키를 서버의 `.env`에 넣었습니다.
